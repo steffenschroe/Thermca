@@ -9,7 +9,6 @@ from functools import wraps
 
 from numpy import zeros, ones, mean, array, int64, float64, hstack, arange, unique
 from scipy import sparse
-from sparse import DOK
 
 from thermca.pointnodes import Node, StatNode, MatlNode, BoundNode
 from thermca.fem.fe_part import FEPart, FEPartSurf
@@ -26,7 +25,7 @@ from thermca.progressbar import TextProgressBar
 from thermca.resultdata import ResultData, Result, _ResultCollector
 import thermca.solver as solver
 from thermca.input import Input
-from thermca._utils.sparse import to_csr_data_idxs
+from thermca._utils.sparse import to_csr_data_idxs, dense_data_from_dok
 import thermca.plot.result as plot
 
 PartSurf = FEPartSurf | LPPartSurf
@@ -144,7 +143,7 @@ class Network:
         self._vol = zeros((self._node_count,))
         self.capy = ones((self._node_count,)) * float("-inf")
         self.condy = zeros(self._node_count)
-        self.cond = DOK((self._node_count, self._node_count))
+        self.cond = sparse.dok_matrix((self._node_count, self._node_count))
         self.heat_src = zeros((self._node_count,))
         # fe_parts
         fe_parts = model._get_all_elems_of_types(FEPart)
@@ -265,7 +264,7 @@ class Network:
                 flow_link_idxs[1].extend(idx1)
                 flow_link_vol_flow.append(vol_flow)
             else:
-                self.cond.aix[idx0, idx1] = (
+                self.cond[idx0, idx1] = (
                     vol_flow * (self._vol_capy[idx0] + self._vol_capy[idx1]) / 2
                 )
 
@@ -381,7 +380,7 @@ class Network:
                 l = len(film_link_func_areas[film])
                 film_link_func_fluid_info[film].append((matl, slice(l - len(areas), l)))
             else:
-                self.cond.aix[idxs0, idxs1] = self.cond.aix[idxs1, idxs0] = film * areas
+                self.cond[idxs0, idxs1] = self.cond[idxs1, idxs0] = film * areas
 
         # Prepare efficient Part simulation: sort indices
         fe_link_surf_idxs = []
@@ -517,7 +516,7 @@ class Network:
             lp_io = LPIO(
                 lp_sys,
                 film_surf_idxs=surf_idxs,
-                films=self.cond.aix[cond_idxs1, cond_idxs0]
+                films=dense_data_from_dok(self.cond, cond_idxs1, cond_idxs0)
                 / lp_sys.surf_areas[surf_idxs],
                 surf_net_idxs=array(
                     [self.elem_idx[surf] for surf in part.surf]
@@ -551,12 +550,7 @@ class Network:
             lp_io0.update_state_matrix()
             lp_io1.update_state_matrix()
 
-        self.clean_cond = DOK(
-            shape=self.cond.shape,
-            dtype=self.cond.dtype,
-            fill_value=self.cond.fill_value,
-        )
-        self.clean_cond.data = self.cond.data.copy()  # Without leak of LPParts
+        self.clean_cond = self.cond.copy()  # Without leak of LPParts
         # LPPart margins leak into conductance matrix:
         # rewrite with series connection of body margin and film coefficient
         for lp_io, cond_idxs0, cond_idxs1 in zip(
@@ -565,8 +559,8 @@ class Network:
             self._lp_cond_idxs1,
         ):
             film_marg = lp_io.L_film_margs_sum
-            self.cond.aix[cond_idxs1, cond_idxs0] = film_marg
-            self.cond.aix[cond_idxs0, cond_idxs1] = film_marg
+            self.cond[cond_idxs1, cond_idxs0] = film_marg
+            self.cond[cond_idxs0, cond_idxs1] = film_marg
 
         # FEIO and MORIO
         for part_surf in self._node_elems[FEPartSurf]:
@@ -588,7 +582,7 @@ class Network:
             if part.mor_dof is None:
                 ffe_io = FFEIO(
                     fe_sys,
-                    films=self.cond.aix[cond_idxs0, cond_idxs1]
+                    films=dense_data_from_dok(self.cond, cond_idxs0, cond_idxs1)
                     / fe_sys.surf_areas[surf_idxs],
                     film_surf_idxs=surf_idxs,
                     surf_net_idxs=array(
@@ -605,7 +599,7 @@ class Network:
                     mor_dof=part.mor_dof,
                     ref_temp=part.mor_ref_temp,
                     films=(
-                        self.cond.aix[cond_idxs0, cond_idxs1]
+                        dense_data_from_dok(self.cond, cond_idxs0, cond_idxs1)
                         / fe_sys.surf_areas[surf_idxs]
                     ),
                     film_surf_idxs=surf_idxs,
@@ -723,9 +717,11 @@ class Network:
             run_cond_idxs, axis=1
         )  # remove double entries because they get summed up during csr_matrix creation
         run_cond_idxs = (run_cond_idxs[0], run_cond_idxs[1])
-        run_cond = sparse.csr_matrix((self.cond.aix[run_cond_idxs], run_cond_idxs))
+        run_cond = sparse.csr_matrix(
+            (dense_data_from_dok(self.cond, run_cond_idxs), run_cond_idxs)
+        )
         clean_run_cond = sparse.csr_matrix(
-            (self.clean_cond.aix[run_cond_idxs], run_cond_idxs)
+            (dense_data_from_dok(self.clean_cond, run_cond_idxs), run_cond_idxs)
         )
 
         # Generate indices for sparse conductance matrix access for time dependent behaviour during simulation time

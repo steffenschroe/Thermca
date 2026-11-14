@@ -1,10 +1,11 @@
 from numpy import array, int64, zeros, empty_like, asarray
-from scipy.sparse import csr_matrix, spmatrix
+from scipy.sparse import csr_matrix, spmatrix, dok_matrix
 from numba import njit
 
 
 try:
     from sparse_dot_mkl import dot_product_mkl
+
     sparse_dot = dot_product_mkl
 except ImportError:
     sparse_dot = csr_matrix.__matmul__
@@ -44,7 +45,9 @@ def _csr_data_idxs(indptr, indices, dense_idx0, dense_idx1):
                 sparse_idxs.append(idx)
                 break
         else:
-            raise IndexError("No value stored for given index!")  # f'No value stored for index ({row}, {col})!'
+            raise IndexError(
+                "No value stored for given index!"
+            )  # f'No value stored for index ({row}, {col})!'
     return asarray(sparse_idxs, dtype=indices.dtype)
 
 
@@ -53,15 +56,17 @@ def to_csr_data_idxs(csr_matrix, dense_idx: tuple):
     to indices for the sparse csr matrix data array"""
     dense_idx0, dense_idx1 = (
         asarray(dense_idx[0], csr_matrix.indices.dtype),
-        asarray(dense_idx[1], csr_matrix.indices.dtype)
+        asarray(dense_idx[1], csr_matrix.indices.dtype),
     )
     # print(f"{csr_matrix.indptr=}, {csr_matrix.indices=}, {dense_idx0=}, {dense_idx1=}")
-    #print(f"{type(csr_matrix.indptr)=}, {type(csr_matrix.indices)=}, {type(dense_idx0)=}, {type(dense_idx1)=}")
+    # print(f"{type(csr_matrix.indptr)=}, {type(csr_matrix.indices)=}, {type(dense_idx0)=}, {type(dense_idx1)=}")
     return _csr_data_idxs(csr_matrix.indptr, csr_matrix.indices, dense_idx0, dense_idx1)
 
 
 @njit
-def _sub_matrix_calc(row_start, row_stop, col_start, col_stop, indptr, col_indices, data, shape0):
+def _sub_matrix_calc(
+    row_start, row_stop, col_start, col_stop, indptr, col_indices, data, shape0
+):
     sub_indptr = []
     sub_indices = []
     sub_data = []
@@ -80,13 +85,19 @@ def _sub_matrix_calc(row_start, row_stop, col_start, col_stop, indptr, col_indic
     # if sub_indptr:
     sub_indptr.append(sub_data_idx)
     # print(matrix.shape, row_start, row_stop, col_start, col_stop, sub_data, sub_indices, sub_indptr)
-    col_len = (col_stop - col_start)
-    row_len = (row_stop - row_start)
+    col_len = col_stop - col_start
+    row_len = row_stop - row_start
     if col_len == 0 or row_len == 0:
         shape = (0, 0)
     else:
         shape = (row_len, col_len)
-    return array(sub_data), array(sub_indices), array(sub_indptr), array(shape), array(orig_data_idxs, dtype=col_indices.dtype)
+    return (
+        array(sub_data),
+        array(sub_indices),
+        array(sub_indptr),
+        array(shape),
+        array(orig_data_idxs, dtype=col_indices.dtype),
+    )
 
 
 def csr_sub_matrix(matrix, row_start, row_stop, col_start, col_stop):
@@ -98,7 +109,15 @@ def csr_sub_matrix(matrix, row_start, row_stop, col_start, col_stop):
     row_start, row_stop, _ = slice(row_start, row_stop).indices(matrix.shape[0])
     col_start, col_stop, _ = slice(col_start, col_stop).indices(matrix.shape[1])
     sub_data, sub_indices, sub_indptr, shape, orig_data_idxs = _sub_matrix_calc(
-        row_start, row_stop, col_start, col_stop, matrix.indptr, matrix.indices, matrix.data, matrix.shape[0])
+        row_start,
+        row_stop,
+        col_start,
+        col_stop,
+        matrix.indptr,
+        matrix.indices,
+        matrix.data,
+        matrix.shape[0],
+    )
     sub_matrix = csr_matrix((sub_data, sub_indices, sub_indptr), shape=shape)
     return sub_matrix, orig_data_idxs
 
@@ -149,3 +168,13 @@ def coo_to_csr(row, col, data, shape):
         last = temp
 
     return indptr, indices, csr_data, shape, to_csr_data_idxs
+
+
+def dense_data_from_dok(matrix: dok_matrix, rows, cols=None):
+    """Read values from DOK matrix as dense array."""
+    if cols is None:
+        rows, cols = rows
+    return array(
+        [matrix.get((row, col), 0.0) for row, col in zip(rows, cols)],
+        dtype=matrix.dtype,
+    )

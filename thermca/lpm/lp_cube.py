@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from numpy import array, linspace, ndarray, arange, int64, zeros, tile, full
-from sparse import DOK
+from scipy.sparse import coo_matrix
 
 from thermca.lpm.cube import Cube
 from thermca.lpm.lp_link_surf import LPFace
@@ -375,20 +375,18 @@ class LPCube:
             self.y_borders(),
             self.z_borders(),
         )
-        # Make it accessible over axes-indices
-        gera6d_x = DOK((zdivs, ydivs, xdivs, zdivs, ydivs, xdivs))
-        gera6d_y = DOK((zdivs, ydivs, xdivs, zdivs, ydivs, xdivs))
-        gera6d_z = DOK((zdivs, ydivs, xdivs, zdivs, ydivs, xdivs))
-        # Speed up DOK.__setitem__, because there are many costly checks
-        data6d_x = gera6d_x.data
-        data6d_y = gera6d_y.data
-        data6d_z = gera6d_z.data
+        # Flat node order matches the former C-order 6D-to-2D reshape.
+        node_count = zdivs * ydivs * xdivs
+        entries_x, entries_y, entries_z = {}, {}, {}
+
+        def node_index(z, y, x):
+            return (z * ydivs + y) * xdivs + x
 
         # Geometric ratios for conductances in x-direction
         for zi in range(zdivs):
             for yi in range(ydivs):
                 for xi in range(xdivs - 1):
-                    data6d_x[(zi, yi, xi, zi, yi, xi + 1)] = (
+                    entries_x[(node_index(zi, yi, xi), node_index(zi, yi, xi + 1))] = (
                         (y_border[yi + 1] - y_border[yi])
                         * (z_border[zi + 1] - z_border[zi])
                         / (x_node[xi + 1] - x_node[xi])
@@ -397,7 +395,7 @@ class LPCube:
         for zi in range(zdivs):
             for yi in range(ydivs - 1):
                 for xi in range(xdivs):
-                    data6d_y[(zi, yi, xi, zi, yi + 1, xi)] = (
+                    entries_y[(node_index(zi, yi, xi), node_index(zi, yi + 1, xi))] = (
                         (x_border[xi + 1] - x_border[xi])
                         * (z_border[zi + 1] - z_border[zi])
                         / (y_node[yi + 1] - y_node[yi])
@@ -406,40 +404,22 @@ class LPCube:
         for zi in range(zdivs - 1):
             for yi in range(ydivs):
                 for xi in range(xdivs):
-                    data6d_z[(zi, yi, xi, zi + 1, yi, xi)] = (
+                    entries_z[(node_index(zi, yi, xi), node_index(zi + 1, yi, xi))] = (
                         (x_border[xi + 1] - x_border[xi])
                         * (y_border[yi + 1] - y_border[yi])
                         / (z_node[zi + 1] - z_node[zi])
                     )
-        # Reshape is only supported by COO
-        gera2d_x = gera6d_x.to_coo().reshape(
-            (ydivs * xdivs * zdivs, ydivs * xdivs * zdivs)
-        )
-        gera2d_x = DOK.from_coo(gera2d_x)
-        data = gera2d_x.data
-        # Mirror along diagonal
-        for k, v in list(data.items()):
-            data[(k[1], k[0])] = v
-
-        gera2d_y = gera6d_y.to_coo().reshape(
-            (ydivs * xdivs * zdivs, ydivs * xdivs * zdivs)
-        )
-        gera2d_y = DOK.from_coo(gera2d_y)
-        data = gera2d_y.data
-        # Mirror along diagonal
-        for k, v in list(data.items()):
-            data[(k[1], k[0])] = v
-
-        gera2d_z = gera6d_z.to_coo().reshape(
-            (ydivs * xdivs * zdivs, ydivs * xdivs * zdivs)
-        )
-        gera2d_z = DOK.from_coo(gera2d_z)
-        data = gera2d_z.data
-        # Mirror along diagonal
-        for k, v in list(data.items()):
-            data[(k[1], k[0])] = v
-
-        return gera2d_x, gera2d_y, gera2d_z
+        matrices = []
+        for entries in (entries_x, entries_y, entries_z):
+            rows, cols, values = [], [], []
+            for (i, j), value in entries.items():
+                rows.extend((i, j))
+                cols.extend((j, i))
+                values.extend((value, value))
+            matrices.append(coo_matrix(
+                (values, (rows, cols)), shape=(node_count, node_count)
+            ).tocsr())
+        return tuple(matrices)
 
     def bounding_box(self):
         """The bounding box of the points of the mesh.

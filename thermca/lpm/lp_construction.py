@@ -2,8 +2,7 @@
 
 from itertools import combinations, product
 from numpy import arange, int64, array, hstack, zeros, repeat, add
-from scipy.sparse import diags
-from sparse import DOK
+from scipy.sparse import diags, dok_matrix
 
 from thermca.lpm.asm import Asm, ForceConts
 from thermca.lpm.cube import Cube, Left, Right, Btm, Top, Back, Front
@@ -345,17 +344,18 @@ def assemble(asm: Asm):
         raise Exception("Names of surfaces must be unique!")
 
     # Geometric ratio of conductances (Lx)
-    geom_ratio_x = DOK((node_count, num_body_nodes))
-    geom_ratio_y = DOK((node_count, num_body_nodes))
-    geom_ratio_z = DOK((node_count, num_body_nodes))
+    geom_ratio_x = dok_matrix((node_count, num_body_nodes))
+    geom_ratio_y = dok_matrix((node_count, num_body_nodes))
+    geom_ratio_z = dok_matrix((node_count, num_body_nodes))
     lpm_gera = [geom_ratio_x, geom_ratio_y, geom_ratio_z]
     for body in lp_blocks + lp_cyls:
         sl = elem_slice[body]
         body_gera = body.node_geras()
         for lpm_gera_dirn, body_gera_dirn in zip(lpm_gera, body_gera):
-            gera_idxs = body_gera_dirn.to_coo().nonzero()
+            body_coo = body_gera_dirn.tocoo()
+            gera_idxs = (body_coo.row, body_coo.col)
             lpm_gera_idxs = (gera_idxs[0] + sl.start, gera_idxs[1] + sl.start)
-            lpm_gera_dirn.aix[lpm_gera_idxs] = body_gera_dirn.aix[gera_idxs]
+            lpm_gera_dirn[lpm_gera_idxs] = body_coo.data
 
     for cont in block_block_conts + cyl_cyl_conts + block_cyl_conts + force_cont_pairs:
         face0, face1 = cont
@@ -379,7 +379,7 @@ def assemble(asm: Asm):
                 idxs1 = repeat(idxs1, len(geras0))
             geras = 1.0 / (1.0 / geras0 + 1.0 / geras1)
             gera_idxs = (hstack((idxs0, idxs1)), hstack((idxs1, idxs0)))
-            lpm_gera_dirn.aix[gera_idxs] = hstack((geras, geras))
+            lpm_gera_dirn[gera_idxs] = hstack((geras, geras))
 
     # Conductances from margin nodes to surfaces are needed to compute conductances
     # for temperature boundary conditions on real surfaces and combined conductances of
@@ -413,11 +413,11 @@ def assemble(asm: Asm):
             surf_to_marg_idxs[-1][1].extend(face_marg_idxs)
             face_node_geras = face.node_geras()
             if face_node_geras[X] is not None:
-                lpm_gera[X].aix[(face_idxs, face_marg_idxs)] = face_node_geras[X]
+                lpm_gera[X][(face_idxs, face_marg_idxs)] = face_node_geras[X]
             elif face_node_geras[Y] is not None:
-                lpm_gera[Y].aix[(face_idxs, face_marg_idxs)] = face_node_geras[Y]
+                lpm_gera[Y][(face_idxs, face_marg_idxs)] = face_node_geras[Y]
             elif face_node_geras[Z] is not None:
-                lpm_gera[Z].aix[(face_idxs, face_marg_idxs)] = face_node_geras[Z]
+                lpm_gera[Z][(face_idxs, face_marg_idxs)] = face_node_geras[Z]
             surf_areas[-1].extend(face.node_areas())
 
     # Build conductance matrix for x, y and z direction:
@@ -426,17 +426,17 @@ def assemble(asm: Asm):
     # conductances because the margin conductances are added to the film coefficient
     # for temperature field computation.
 
-    run_geom_ratio_x = lpm_gera[X].to_coo().tocsr()
+    run_geom_ratio_x = lpm_gera[X].tocsr()
     run_geom_ratio_x.data[:] = -run_geom_ratio_x.data
     row_sums = run_geom_ratio_x[:num_body_nodes].sum(axis=1).A.ravel()
     run_geom_ratio_x -= diags(row_sums, shape=run_geom_ratio_x.shape)
 
-    run_geom_ratio_y = lpm_gera[Y].to_coo().tocsr()
+    run_geom_ratio_y = lpm_gera[Y].tocsr()
     run_geom_ratio_y.data[:] = -run_geom_ratio_y.data
     row_sums = run_geom_ratio_y[:num_body_nodes].sum(axis=1).A.ravel()
     run_geom_ratio_y -= diags(row_sums, shape=run_geom_ratio_y.shape)
 
-    run_geom_ratio_z = lpm_gera[Z].to_coo().tocsr()
+    run_geom_ratio_z = lpm_gera[Z].tocsr()
     run_geom_ratio_z.data[:] = -run_geom_ratio_z.data
     row_sums = run_geom_ratio_z[:num_body_nodes].sum(axis=1).A.ravel()
     run_geom_ratio_z -= diags(row_sums, shape=run_geom_ratio_z.shape)

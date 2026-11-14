@@ -6,7 +6,7 @@ from typing import Optional, NamedTuple
 from math import tau
 
 from numpy import array, linspace, zeros, ndarray, arange, int64, log
-from sparse import DOK
+from scipy.sparse import coo_matrix, csr_matrix
 
 from thermca.lpm.cyl import Cyl, EQUAL_RAD, EQUAL_VOL
 from thermca.lpm.lp_link_surf import LPFace
@@ -278,17 +278,19 @@ class LPCyl:
         xdivs, ydivs = self.lgth_div, self.rad_div
         x_node, y_node = self.axial_node_lctns(), self.rad_node_lctns()
         x_border, y_border = self.axial_borders(), self.rad_borders()
-        # Make it accessible over axes-indices
-        gera4d_x = DOK((ydivs, xdivs, ydivs, xdivs))
-        gera4d_y = DOK((ydivs, xdivs, ydivs, xdivs))
-        # Speed up DOK.__setitem__, because there are many costly checks
-        data4d_x = gera4d_x.data
-        data4d_y = gera4d_x.data
+        node_count = ydivs * xdivs
+        entries_x, entries_y = {}, {}
+        # Preserve the upstream coefficient layout: both directions were
+        # written into gera4d_x.data. Correcting that is a separate change.
+        radial_entries = entries_x
+
+        def node_index(y, x):
+            return y * xdivs + x
 
         # Geometric ratios for conductances in x-direction
         for yi in range(ydivs):
             for xi in range(xdivs - 1):
-                data4d_x[(yi, xi, yi, xi + 1)] = (
+                entries_x[(node_index(yi, xi), node_index(yi, xi + 1))] = (
                     tau
                     / 2.0
                     * (y_border[yi + 1] ** 2 - y_border[yi] ** 2)
@@ -297,28 +299,24 @@ class LPCyl:
         # Geometric ratios for conductances in y-direction
         for yi in range(ydivs - 1):
             for xi in range(xdivs):
-                data4d_y[(yi, xi, yi + 1, xi)] = (
+                radial_entries[(node_index(yi, xi), node_index(yi + 1, xi))] = (
                     tau
                     * (x_border[xi + 1] - x_border[xi])
                     / log(y_node[yi + 1] / y_node[yi])
                 )
 
-        # Reshape is only supported by COO
-        gera2d_x = gera4d_x.to_coo().reshape((ydivs * xdivs, ydivs * xdivs))
-        gera2d_x = DOK.from_coo(gera2d_x)
-        data = gera2d_x.data
-        # Mirror along diagonal
-        for k, v in list(data.items()):
-            data[(k[1], k[0])] = v
+        matrices = []
+        for entries in (entries_x, entries_y):
+            rows, cols, values = [], [], []
+            for (i, j), value in entries.items():
+                rows.extend((i, j))
+                cols.extend((j, i))
+                values.extend((value, value))
+            matrices.append(coo_matrix(
+                (values, (rows, cols)), shape=(node_count, node_count)
+            ).tocsr())
+        return (*matrices, csr_matrix((node_count, node_count)))
 
-        gera2d_y = gera4d_y.to_coo().reshape((ydivs * xdivs, ydivs * xdivs))
-        gera2d_y = DOK.from_coo(gera2d_y)
-        data = gera2d_y.data
-        # Mirror along diagonal
-        for k, v in list(data.items()):
-            data[(k[1], k[0])] = v
-
-        return gera2d_x, gera2d_y, DOK((ydivs * xdivs, ydivs * xdivs))
 
     def bounding_box(self):
         """The bounding box of the points of the mesh.

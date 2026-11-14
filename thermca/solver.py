@@ -407,13 +407,10 @@ def store_results(net, time, net_temp, io_temp, res_collector):
     res_collector.net_temps.append(net_temp.copy())
     res_collector.net_capys.append(net.capy.copy())
     res_collector.net_heat_srcs.append(net.heat_src.copy())
-    # # build res_cond as sparse.DOK array
-    # first copy all constant values
-    # emulate DOK.copy() because it does not exist,
-    # don't transfer data to DOK.__init__ because internal copy is expensive
+    # Keep the existing multidimensional result format at this boundary.
     cond = net.cond
-    res_cond = DOK(shape=cond.shape, dtype=cond.dtype, fill_value=cond.fill_value)
-    res_cond.data = cond.data.copy()
+    res_cond = DOK(shape=cond.shape, dtype=cond.dtype)
+    res_cond.data = dict(cond.items())
     # second copy all values stored in run_cond, don't overwrite anything else
     run_cond_coo = net.run_cond.tocoo()
     row_idx, col_idx = run_cond_coo.row, run_cond_coo.col
