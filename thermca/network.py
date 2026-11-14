@@ -764,6 +764,11 @@ class Network:
         for input_set_method in self.input_set_methods:
             input_set_method(time)
 
+        # Boundary temperatures must be current before evaluating material,
+        # link and source functions that depend on them.
+        for temp_func, idxs in self._bound_temp_func_idxs.items():
+            net_temp[idxs] = temp_func()
+
         # Set time dependent material properties
         for matl, idx in self._all_temp_dependent_matl_idxs.items():
             matl_temp = net_temp[idx]
@@ -798,10 +803,6 @@ class Network:
         # Flux source functions
         for flux_func, (idxs, areas) in self._flux_srce_func_data.items():
             self.heat_src[idxs] = flux_func(net_temp[idxs]) * areas
-        # Boundary temperature functions
-        for temp_func, idxs in self._bound_temp_func_idxs.items():
-            net_temp[idxs] = temp_func()
-
         # # Part IOs
         # For now all film coefficients of time variable parts are computed.
         # This could be sped up if only changing film coefficients are considered
