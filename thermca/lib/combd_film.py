@@ -84,7 +84,7 @@ def mix_conv(film0, film1, flow=ASSISTING):
         if callable(film1):
             return mix_film_scalar_func
         else:
-            return float(operator_func(film0**exponent, film1**exponent)) ** (
+            return float(abs(operator_func(film0**exponent, film1**exponent))) ** (
                 1 / exponent
             )
 
