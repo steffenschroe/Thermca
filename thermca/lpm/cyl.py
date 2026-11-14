@@ -3,7 +3,7 @@
 from __future__ import annotations
 from typing import NamedTuple, Optional
 from dataclasses import dataclass, field
-from math import tau
+from math import tau, isfinite
 
 
 from thermca.lpm.asm import AssemblyElement, BodyFace
@@ -78,9 +78,13 @@ class Cyl(AssemblyElement):
         AssemblyElement.__init__(self)
         if self.lgth_div < 1 or self.rad_div < 1:
             raise ValueError("Argument 'inner_rad', 'lgth_div' should be >= 1!")
-        if self.inner_rad < 0.0 or self.inner_rad >= self.outer_rad < 0:
+        if not (
+            isfinite(self.inner_rad)
+            and isfinite(self.outer_rad)
+            and 0.0 <= self.inner_rad < self.outer_rad
+        ):
             raise ValueError(
-                "Argument 'inner_rad' should be >= 0. and < as 'inner_rad'!"
+                "Radii must be finite and satisfy 0 <= inner_rad < outer_rad."
             )
         if self.lgth <= 0.0 or self.outer_rad <= 0.0:
             raise ValueError("Argument `lgth` and `outer_rad` should be > 0!")
