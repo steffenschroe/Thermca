@@ -159,7 +159,7 @@ class MatlNode(ModelElement):
     matl: Material
     init_temp: float = 0.0
     posn: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    temp_dependent = False
+    temp_dependent: bool = field(default=False, kw_only=True)
     name: str = ''
     _net_dat: NetDat = field(init=False, repr=False)
 
