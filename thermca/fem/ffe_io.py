@@ -68,6 +68,10 @@ class FFEIO:
         fe_sys.update_material_properties(body_temps)
         self.M_inv.data = 1.0 / fe_sys.M_diag
         self.B = sparse_diag_dot_dense(self.M_inv.data, fe_sys.Qs)
+        # Film matrices are diagonal M_inv @ diag(Qs[:, surface]). Their
+        # stored columns identify the nodes whose capacity scaling changed.
+        for surface, A_film in zip(self.film_surf_idxs, self.A_films):
+            A_film.data[:] = self.B[A_film.indices, surface]
         A_body = sparse_dot(self.M_inv, fe_sys.L)
         self.A_body.data = A_body.data
 
