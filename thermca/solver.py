@@ -190,12 +190,8 @@ def transient_solution(
         )
     )
 
-    def update_time_derivative(time, solve_temp):
-        """Update time and temperature dependent values of the
-        differential equation representation and return time derivative;
-        The function is called by the solver
-        """
-        # TODO: Step end event handler in net.sim to get current solve time
+    def update_state(time, solve_temp):
+        """Refresh network properties and surface temperatures for a solve state."""
         net.time = time
 
         # # Get components out of continuous solved temp. vector
@@ -229,6 +225,11 @@ def transient_solution(
             run_cond_indices,
             run_cond_data,
         )
+        return lp_solve_temp, fe_solve_temp, mor_solve_temp
+
+    def update_time_derivative(time, solve_temp):
+        """Refresh the solve state and calculate its temperature derivative."""
+        lp_solve_temp, fe_solve_temp, mor_solve_temp = update_state(time, solve_temp)
         cond_to_differential_equation_representation(
             calc_cond_data,
             calc_cond_indptr,
@@ -303,6 +304,7 @@ def transient_solution(
 
     # Initialise solve speed calculation
     old_times = (time_span[0], time_now())
+    reuse_accepted_state = method in ('RK45', 'RK23', RK45, RK23)
 
     def step_end_func(time, solve_temp):
         """Routines after each successful time step"""
@@ -311,7 +313,12 @@ def transient_solution(
 
         # Save results or skip if specified
         if next_result_coll_step == result_step or isclose(time, time_span[1]):
-            temp_u[:] = solve_temp[:u_lgth]
+            if reuse_accepted_state:
+                # RK45/RK23 evaluate their final derivative at the accepted state.
+                temp_u[:] = solve_temp[:u_lgth]
+            else:
+                # LSODA may leave trial-state properties; no derivative is needed.
+                update_state(time, solve_temp)
             io_temp = solve_temp[u_lgth:]
             store_results(net, time, net_temp, io_temp, result_collector)
             next_result_coll_step += num_skip + 1
