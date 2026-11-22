@@ -214,7 +214,7 @@ class Network:
                 part._body_mesh,
                 part._surf_meshes,
                 part.init_temp,
-                part.matl,
+                part._resolve_body_materials(),
                 part.lump_cond_meth,
                 part.temp_dependent,
                 part.name,

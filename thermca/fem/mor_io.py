@@ -15,9 +15,10 @@ Integrated into Thermca by Steffen Schroeder
 
 from warnings import catch_warnings, simplefilter
 
-from numpy import array, ndarray, sqrt, zeros, full
+from numpy import array, ndarray, sqrt, zeros, full, unique
 from numpy.linalg import norm, pinv
 from scipy.sparse import diags
+from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import factorized
 
 from thermca.fem.fe_system import FESystem
@@ -62,6 +63,24 @@ class MORIO:
         self.link_temps = zeros(len(link_elem_net_idxs))
         self.link_self_net_idxs = link_self_net_idxs
         self.mor_dof = mor_dof
+
+        # The reduction inverts the system with unit films on linked surfaces.
+        # A component without a film can stay at any uniform temperature, so
+        # it leaves the matrix singular. Remove stored zeros so the graph only
+        # connects DOFs with nonzero conductance at the initial temperature.
+        conductance_graph = fe_sys.L.copy()
+        conductance_graph.eliminate_zeros()
+        component_count, component_labels = connected_components(
+            conductance_graph, directed=False
+        )
+        film_dofs = (fe_sys.Qs[:, film_surf_idxs] > 0.0).any(axis=1)
+        if unique(component_labels[film_dofs]).size != component_count:
+            part = f'FEPart {fe_sys.name!r}' if fe_sys.name else 'FEPart'
+            raise ValueError(
+                f"Cannot reduce {part}: at the initial temperature, some thermal "
+                "components have no conductance path to a linked surface. Check the "
+                "body conductivities and surface links, or set mor_dof=None."
+            )
 
         # FEM -> Statespace -> MOR
         init_films = full(

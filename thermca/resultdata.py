@@ -286,9 +286,9 @@ class ElementProcessing:
             if lctn is None:
                 lctn_temps = fe_sys.C_body @ temps.T
             else:
-                temps = temps[:, fe_sys.vert_to_dof_idx]
+                # Search only vertices with a temperature degree of freedom, in solver order
                 near_dists, nearest_point_idxs = spatial.KDTree(
-                    elem._body_mesh.points
+                    elem._body_mesh.points[fe_sys.dof_to_vert_idx]
                 ).query(lctn)
                 lctn_temps = temps[:, nearest_point_idxs]
 

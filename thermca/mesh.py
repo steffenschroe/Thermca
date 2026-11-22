@@ -641,5 +641,7 @@ class Mesh:
 
 if __name__ == "__main__":
     mesh = Mesh.read(
-        "/Users/schroeder/Thermca/docs/examples/raspi_compute_module_4.gmsh"
+        "/Users/schroeder/Thermca/docs/examples/egg.msh"
     )
+    mesh.plot().show()
+    print(mesh)

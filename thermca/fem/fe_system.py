@@ -10,18 +10,20 @@ import logging
 # fmt: off
 from numpy import (
     array, linalg, zeros, nonzero, full_like, empty_like, arange, sum as asum, empty,
-    hstack, setdiff1d
+    hstack, setdiff1d, vstack, full,
 )
 # fmt: on
-from scipy.sparse import csr_matrix, diags
+from scipy.sparse import diags
 from scipy.sparse.linalg import spsolve
-from scipy import spatial
 
-from thermca.mesh import Mesh
-from thermca.materials import Solid  # for type hints
+from thermca.mesh import (
+    Mesh, TRIANGLE, extract_intersecting_plane_faces, tetra_vols, triangles_center,
+)
 from thermca._utils.func_tools import disk_cache
-from thermca._utils.sparse import coo_diag_data_idxs
-from thermca.fem.fe_part import SFC_TO_SFC, SFC_TO_CENTER_PLANE
+from thermca._utils.sparse import to_csr_data_idxs
+from thermca.fem.fe_part import (
+    SFC_TO_SFC, SFC_TO_CENTER_PLANE, _body_materials, _connected_body_vertices,
+)
 from thermca.static_bcs import TempBC, HeatBC, flatten_bcs
 
 # skfem is the default FE-system for Thermca
@@ -37,15 +39,16 @@ class Surf:
 class FESystem:
     """Creates a FEM system from part meshes
 
-    It takes one tetrahedron body mesh and multiple surface meshes as
-    interfaces for heat exchange. The meshes have to share the same
-    point locations.
+    Body blocks form a connected mesh. Body and surface blocks use the
+    same mesh point indices. Volume elements from different blocks
+    contribute to the same degrees of freedom where they share vertices.
 
     Args:
         body_mesh: Mesh containing body tetrahedrons
         surf_meshes: Mesh containing triangle surfaces
         init_temp: Initial temperature
-        matl: Material
+        matl: One material for all bodies, a sequence in body block order,
+            or a mapping from body names to materials
         lump_cond_meth: Method to calculate lumped parameters
         temp_dependent: Temperature dependent material
         name: Name for debugging
@@ -61,7 +64,7 @@ class FESystem:
         body_mesh: Mesh,
         surf_meshes: Mesh,
         init_temp,
-        matl: Solid,
+        matl,
         lump_cond_meth,
         temp_dependent,
         name: str = '',
@@ -70,55 +73,54 @@ class FESystem:
         self.matl = matl
         self.surf_names = surf_meshes.block_names
         self.name = name
-        # self.surf_to_idx = {name: idx for idx, name in enumerate(self.surf_names)}
-        # use: self.surf_names.index(surf_name) instead
+        body_matls = _body_materials(body_mesh.block_names, matl)
+        if temp_dependent and any(m._orthotropic_condy is not None for m in body_matls):
+            raise ValueError("Temperature dependent orthotropic material is not supported!")
 
         (
-            Mx_diag,
-            Lx_x,
-            Lx_y,
-            Lx_z,
+            body_matrices,
             Qs,
             vert_to_dof_idx,
             dof_to_vert_idx,
             dof,
             surf_dof_idxs,
             surf_areas,
-        ) = self.fem_matrices_from_skfem(body_mesh, surf_meshes)
+        ) = self.fem_matrices_from_skfem(body_mesh, surf_meshes, body_matls)
 
-        self.Mx_diag = Mx_diag
-        self.M_diag = matl.vol_capy_interp(init_temp) * Mx_diag
-        # Geometry only; only needed for body properties with mean body temperature
-        self.Lx = Lx_x + Lx_y + Lx_z
-        if matl._condy is not None:
-            self.L = matl.condy_interp(init_temp) * self.Lx
-        if matl._orthotropic_condy is not None:
-            self.L = (
-                matl._orthotropic_condy[0] * Lx_x
-                + matl._orthotropic_condy[1] * Lx_y
-                + matl._orthotropic_condy[2] * Lx_z
-            )
-
+        # Mx_diag holds nodal volumes, including contributions from all adjacent bodies
+        self.Mx_diag = sum(mx for mx, _ in body_matrices)
         if temp_dependent:
-            if matl._orthotropic_condy is not None:
-                raise ValueError(
-                    "Temperature dependent orthotropic material is not supported!"
+            # Use magnitudes to build the union of the block sparsity patterns:
+            # contributions can cancel at one temperature and reappear at another.
+            self.L = sum(abs(lx) for _, lx in body_matrices)
+            self.L.sort_indices()
+            diag = arange(dof)
+            self.L_diag_data_idxs = to_csr_data_idxs(self.L, (diag, diag))
+            self._body_material_data = []
+            # Store each body's active nodes and map its off-diagonal entries to L.data.
+            # Reuse those indices at each update to avoid building new sparse matrices.
+            for material, (mx, lx) in zip(body_matls, body_matrices):
+                nodes = mx.nonzero()[0]
+                coo = lx.tocoo()
+                off_diag = coo.row != coo.col
+                rows, cols = coo.row[off_diag], coo.col[off_diag]
+                data_idxs = to_csr_data_idxs(self.L, (rows, cols))
+                self._body_material_data.append(
+                    (material, nodes, mx[nodes], rows, cols, data_idxs, coo.data[off_diag])
                 )
-            Lx_base = self.Lx.copy()  # Lx without negated sum of rows on diagonal
-            self.Lx_base = Lx_base
-            Lx_base_coo = Lx_base.tocoo(copy=False)
-            self.Lx_base_coo = Lx_base_coo
-            # L_diag_data_idxs = (Lx_base_coo.row == Lx_base_coo.col).nonzero()[0]
-            self.L_diag_data_idxs = coo_diag_data_idxs(
-                Lx_base.shape, Lx_base.data.shape, Lx_base_coo.row, Lx_base_coo.col
+            self.M_diag = zeros(dof)
+            self.update_material_properties(full(dof, init_temp))
+        else:
+            # Convert each body's nodal volumes to heat capacities before summing.
+            # Orthotropic stiffness already includes the directional conductivities.
+            self.M_diag = sum(
+                material.vol_capy_interp(init_temp) * mx
+                for material, (mx, _) in zip(body_matls, body_matrices)
             )
-            Lx_base.data[self.L_diag_data_idxs] = 0.0
-            # Test for same L like above during update of material data
-            # self.L.data = matl.condy_interp(init_temp) * Lx_base.data
-            # body_temp = full_like(Mx_diag, init_temp)
-            # cond_temp = (body_temp[Lx_base_coo.row] + body_temp[Lx_base_coo.col]) / 2.
-            # self.L.data = matl.condy_interp(cond_temp) * Lx_base.data
-            # self.L.data[self.L_diag_data_idxs] = -self.L.sum(axis=1).ravel()
+            self.L = sum(
+                material.condy_interp(init_temp) * lx if material._condy is not None else lx
+                for material, (_, lx) in zip(body_matls, body_matrices)
+            )
 
         self.Qs = Qs
 
@@ -134,9 +136,7 @@ class FESystem:
         self.C_surf = C_surf
 
         # Output matrix for volume weighted body mean temps
-        m_mean = asum(Mx_diag) / dof
-        m_vol_wgt = Mx_diag / m_mean  # relative weight regarding node volume
-        self.C_body = m_vol_wgt * 1.0 / dof
+        self.C_body = self.Mx_diag / asum(self.Mx_diag)
 
         self.vert_to_dof_idx = vert_to_dof_idx
         self.dof_to_vert_idx = dof_to_vert_idx
@@ -144,45 +144,45 @@ class FESystem:
         self.surf_dof_idxs = surf_dof_idxs
         self.surf_areas = surf_areas
 
-        # lump_surf_conds is calculated with skfem
         if lump_cond_meth is None:
             surf_conds = full_like(surf_areas, 1e-32)
         elif lump_cond_meth == SFC_TO_SFC:
             surf_conds = self.conductance_from_surface_to_surface()
         elif lump_cond_meth == SFC_TO_CENTER_PLANE:
             surf_conds = self.conductance_from_surfaces_to_center(
-                body_mesh, surf_meshes, matl, init_temp
+                body_mesh, surf_meshes, body_matls, init_temp
             )
         self.lump_surf_conds = surf_conds
         self.lump_capy = self.M_diag.sum()
 
     def update_material_properties(self, body_temps):
-        # TODO: better check all result temps at once
-        self.matl.check_limits(body_temps)
-        cond_temp = (
-            body_temps[self.Lx_base_coo.row] + body_temps[self.Lx_base_coo.col]
-        ) / 2.0
-        self.L.data = self.matl.condy_interp(cond_temp) * self.Lx_base.data
+        self.L.data.fill(0.0)
+        self.M_diag.fill(0.0)
+        # Interface nodes receive conductance and capacity from every adjacent body
+        for matl, nodes, mx, rows, cols, data_idxs, lx in self._body_material_data:
+            node_temps = body_temps[nodes]
+            matl.check_limits(node_temps)
+            # Evaluate conductivity at the mean temperature of the two coupled nodes
+            cond_temp = (body_temps[rows] + body_temps[cols]) / 2.0
+            self.L.data[data_idxs] += matl.condy_interp(cond_temp) * lx
+            self.M_diag[nodes] += matl.vol_capy_interp(node_temps) * mx
+        # Restore zero row sums so a uniform temperature produces no internal heat flow
         self.L.data[self.L_diag_data_idxs] = -self.L.sum(axis=1).ravel()
-        self.M_diag = self.matl.vol_capy_interp(body_temps) * self.Mx_diag
 
     @staticmethod
-    def fem_matrices_from_skfem(body_mesh: Mesh, surf_meshes: Mesh):
+    def fem_matrices_from_skfem(body_mesh: Mesh, surf_meshes: Mesh, body_matls):
         """Discretize the heat equation in space
-
-        The returned FE-system contains only geometric information,
-        because there are no material properties or heat loads applied.
 
         Args:
             body_mesh: Mesh containing body tetrahedrons
             surf_meshes: Mesh containing coupling surfaces defined by
                 triangles
+            body_matls: Materials in body block order
 
         Returns:
-            Mx_diag: Lumped diagonal of the thermal capacity matrix
-            Lx_x: Thermal conductance matrix in x direction
-            Lx_y: Thermal conductance matrix in y direction
-            Lx_z: Thermal conductance matrix in z direction
+            body_matrices: Lumped volume diagonal and stiffness matrix
+                for each block. Orthotropic stiffness includes the three
+                directional conductivities.
             Qs: Load Matrix with columns for coupling surfaces
                 containing node related surface area
             vert_to_dof: Mapping from mesh vertex to FE-node index
@@ -192,44 +192,39 @@ class FESystem:
             surf_areas: Surface area of coupling surfaces
         """
 
-        def to_skfem_facets(points, skfem_facet_midpts, thermca_facet_cells):
-            """Determine, which Skfem mesh facets correspond to the
-            given Thermca mesh facet cells. Skfem stores facet
-            collections as indices of sorted facet cells. Thermca
-            stores facets as cells with indices of points."""
-            bound_midpts = points[thermca_facet_cells].mean(1)
-            dists, idxs = spatial.KDTree(skfem_facet_midpts).query(bound_midpts)
-            return idxs
-
         @fe.BilinearForm
-        def laplace_x(u, v, _):
-            return u.grad[0] * v.grad[0]  # ∂u/∂x * ∂v/∂x
-
-        @fe.BilinearForm
-        def laplace_y(u, v, _):
-            return u.grad[1] * v.grad[1]  # ∂u/∂y * ∂v/∂y
-
-        @fe.BilinearForm
-        def laplace_z(u, v, _):
-            return u.grad[2] * v.grad[2]  # ∂u/∂z * ∂v/∂z
+        def orthotropic_laplace(u, v, w):
+            return (
+                w.kx * u.grad[0] * v.grad[0]
+                + w.ky * u.grad[1] * v.grad[1]
+                + w.kz * u.grad[2] * v.grad[2]
+            )
 
         # Prevent skfem console logging warnings
         logging.getLogger().setLevel(100)
 
-        fe_mesh = fe.MeshTet(
-            body_mesh.points.T,
-            body_mesh.cell_blocks[0].T,
-        )
-        midpts = fe_mesh.p[:, fe_mesh.facets].mean(axis=1).T
-        fe_boundaries = {
-            name: to_skfem_facets(body_mesh.points, midpts, cells)
-            for name, cells in zip(surf_meshes.block_names, surf_meshes.cell_blocks)
+        # Compact the mesh to avoid degrees of freedom with zero volume at unused points.
+        # Blocks share a degree of freedom only where they use the same vertex index.
+        tetras = vstack(body_mesh.cell_blocks)
+        used_verts, compact_tetras = _connected_body_vertices(tetras)
+        fe_mesh = fe.MeshTet(body_mesh.points[used_verts].T, compact_tetras.T)
+        # Match sorted vertex indices so winding does not matter and coincident facets
+        # on separately meshed bodies stay distinct.
+        facet_idxs = {
+            tuple(sorted(used_verts[vertices])): idx
+            for idx, vertices in enumerate(fe_mesh.facets.T)
         }
-        fe_mesh = fe.MeshTet(
-            body_mesh.points.T,
-            body_mesh.cell_blocks[0].T,
-            fe_boundaries,
-        )
+        fe_boundaries = {}
+        for name, cells in zip(surf_meshes.block_names, surf_meshes.cell_blocks):
+            try:
+                fe_boundaries[name] = array(
+                    [facet_idxs[tuple(sorted(cell))] for cell in cells]
+                )
+            except KeyError as exc:
+                raise ValueError(
+                    f"Surface {name!r} contains a triangle that is not a body facet."
+                ) from exc
+        fe_mesh = fe_mesh.with_boundaries(fe_boundaries, boundaries_only=False)
 
         body_basis = fe.Basis(fe_mesh, fe.ElementTetP1())
         surf_basis = [
@@ -237,29 +232,36 @@ class FESystem:
             for name in surf_meshes.block_names
         ]  # InteriorFacetBasis
 
-        # Assemble each directional matrix
-        Lx_x = fe.asm(laplace_x, body_basis)
-        Lx_y = fe.asm(laplace_y, body_basis)
-        Lx_z = fe.asm(laplace_z, body_basis)
-
-        # Mass lumping for linear elements
-        Mx = fe.asm(mass, body_basis)
-        Mx_diag = Mx.sum(axis=1).A.ravel()
+        # Each block occupies a contiguous element range in the combined mesh. Restrict
+        # the integration to that range while keeping the common node numbering.
+        body_matrices = []
+        start = 0
+        for cells, matl in zip(body_mesh.cell_blocks, body_matls):
+            stop = start + len(cells)
+            basis = body_basis.with_elements(arange(start, stop))
+            if matl._orthotropic_condy is None:
+                lx = fe.asm(laplace, basis)
+            else:
+                kx, ky, kz = matl._orthotropic_condy
+                lx = fe.asm(orthotropic_laplace, basis, kx=kx, ky=ky, kz=kz)
+            mx = fe.asm(mass, basis).sum(axis=1).A.ravel()  # Mass lumping for linear elements
+            body_matrices.append((mx, lx))
+            start = stop
 
         Qs = array([fe.asm(unit_load, basis) for basis in surf_basis]).T
         surf_areas = Qs.sum(axis=0)
-        vert_to_dof_idx = body_basis.nodal_dofs.ravel()
-        dof_to_vert_idx = empty_like(vert_to_dof_idx)
-        dof_to_vert_idx[vert_to_dof_idx] = arange(len(vert_to_dof_idx))
-        dof = len(vert_to_dof_idx)
+        # Map solver degrees of freedom back to original mesh vertices for result lookup
+        nodal_dofs = body_basis.nodal_dofs.ravel()
+        dof = len(nodal_dofs)
+        dof_to_vert_idx = empty_like(used_verts)
+        dof_to_vert_idx[nodal_dofs] = used_verts
+        vert_to_dof_idx = full(len(body_mesh.points), -1, dtype=nodal_dofs.dtype)
+        vert_to_dof_idx[used_verts] = nodal_dofs
         surf_dof_idxs = [
             body_basis.get_dofs(name).flatten() for name in surf_meshes.block_names
         ]
         return (
-            Mx_diag,
-            Lx_x,
-            Lx_y,
-            Lx_z,
+            body_matrices,
             Qs,
             vert_to_dof_idx,
             dof_to_vert_idx,
@@ -351,19 +353,29 @@ class FESystem:
             points=surf_meshes.points,
             cell_blocks=surf_meshes.cell_blocks.copy(),
             block_names=surf_meshes.block_names.copy(),
-            block_types=surf_meshes.block_names.copy(),
+            block_types=surf_meshes.block_types.copy(),
         )
-        # Add center plane for each surf
-        body_center = body_mesh.center(0)  # for center plane
-        for i, surf_name in enumerate(surf_meshes.block_names):
-            surf_center = surf_meshes.center(i)
+        # Position each cut at the volume-weighted center of the full part. Taking the
+        # cut on the combined mesh lets it span more than one body block.
+        points = body_mesh.points
+        tetras = vstack(body_mesh.cell_blocks)
+        volumes = abs(tetra_vols(points, tetras))
+        body_center = volumes @ points[tetras].mean(axis=1) / volumes.sum()
+        plane_names = {}
+        for surf_name, cells in zip(surf_meshes.block_names, surf_meshes.cell_blocks):
+            surf_center = triangles_center(points, cells)
             norm_vec = surf_center - body_center
-            cut_plane = body_mesh.extract_intersecting_plane_faces(
-                0, body_center, norm_vec
+            cut_plane = extract_intersecting_plane_faces(
+                points, tetras, body_center, norm_vec
             )
+            # A cut through a coarse mesh may have no interior facets to constrain.
+            if not len(cut_plane):
+                continue
+            plane_name = surf_name + ':center_plane'
+            plane_names[surf_name] = plane_name
             meas_surf_meshes.cell_blocks.append(cut_plane)
-            meas_surf_meshes.block_names.append(surf_name + '_center_plane')
-            meas_surf_meshes.block_types.append('triangle')
+            meas_surf_meshes.block_names.append(plane_name)
+            meas_surf_meshes.block_types.append(TRIANGLE)
 
         center_plane_part = FESystem(
             body_mesh=body_mesh,
@@ -374,17 +386,22 @@ class FESystem:
             temp_dependent=False,
         )
 
-        conds = []
+        # Apply unit heat at each surface against its cut at zero temperature.
+        # The reciprocal of the mean surface temperature gives the conductance.
+        conds = full(len(surf_meshes.block_names), 1e-32)
         for i, surf_name in enumerate(surf_meshes.block_names):
+            if surf_name not in plane_names:
+                continue
             bcs = [
                 HeatBC(Surf(surf_name), 1.0),
-                TempBC(Surf(surf_name + '_center_plane'), temp=0.0),
+                TempBC(Surf(plane_names[surf_name]), temp=0.0),
             ]
             temps = center_plane_part.stationary_solution(bcs)
-            mean_surf_temp = center_plane_part.C_surf_T[i] @ temps
-            conds.append(1.0 / mean_surf_temp)
+            mean_surf_temp = center_plane_part.C_surf[:, i] @ temps
+            if mean_surf_temp > 0.0:
+                conds[i] = 1.0 / mean_surf_temp
 
-        return array(conds)
+        return conds
 
     @disk_cache
     def conductance_from_surface_to_surface(self):

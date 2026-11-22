@@ -1,8 +1,8 @@
-from numpy import ndarray, zeros
+from numpy import diff, ndarray, repeat, zeros
 from scipy.sparse import diags
 
 from thermca.fem.fe_system import FESystem
-from thermca._utils.sparse import sparse_dot, sparse_diag_dot_dense
+from thermca._utils.sparse import sparse_diag_dot_dense
 
 
 class FFEIO:
@@ -40,14 +40,11 @@ class FFEIO:
             fe_sys.M_diag, fe_sys.L, fe_sys.Qs, film_surf_idxs
         )
         self.A_body = A_body
-        A_body_coo = A_body.tocoo(
-            copy=False
-        )  # If A_body.data changes, A_body_coo.data will still hold reference to old A_body.data!
+        A_body_coo = A_body.tocoo(copy=False)
         self.A_body_coo = A_body_coo
         self.A_films = A_films
         # Fast runtime version of: A = A_body + sum(f * A for f, A in zip(films, A_films))
         # TODO: create the following only in case of Part.temp_dep = True to save memory
-        A_body_coo = A_body.tocoo(copy=False)
         A_diag_idxs = (A_body_coo.row == A_body_coo.col).nonzero()[0]
         A_films_diag_idxs = [
             Af.tocoo().col for Af in A_films
@@ -73,8 +70,9 @@ class FFEIO:
         # stored columns identify the nodes whose capacity scaling changed.
         for surface, A_film in zip(self.film_surf_idxs, self.A_films):
             A_film.data[:] = self.B[A_film.indices, surface]
-        A_body = sparse_dot(self.M_inv, fe_sys.L)
-        self.A_body.data = A_body.data
+        # A_body is a row-scaled copy of L with the same CSR entry order. Updating the
+        # values in place preserves the diagonal indices used to add the film terms.
+        self.A_body.data[:] = self.M_inv.data[self.A_body_coo.row] * fe_sys.L.data
 
     def update_state_matrix(self):
         """Update state matrix for changed films or body properties"""
@@ -108,7 +106,10 @@ def to_state_space(M_diag, L, Qs, film_idxs):
         M_inv: Inverse of capacity matrix
     """
     M_inv = diags(1.0 / M_diag, format='csr')
-    A_body = sparse_dot(M_inv, L)  # A_body = M_inv @ L
+    # Repeat the inverse capacity once per stored entry in each row. Sparse matrix
+    # multiplication can drop zero entries that become nonzero as properties change.
+    A_body = L.copy()
+    A_body.data *= repeat(M_inv.data, diff(L.indptr))  # A_body = M_inv @ L
     if len(film_idxs) > 0:
         # First use only constant surface data Qs
         A_films = [M_inv @ diags(q, format='csr') for q in Qs.T[film_idxs]]

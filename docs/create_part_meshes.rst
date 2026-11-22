@@ -128,23 +128,40 @@ Create mesh with GMSH
 ======================
 
 * Import STEP file to create geometry: File > Open ...
-* Add physical group for part body (otherwise the body mesh doesn't get
-  exported):
+* Add physical group(s) for part body (otherwise the body mesh doesn't
+  get exported):
 
+    * If the file contains multiple volumes for multiple materials in
+      one part, they have to be merged:
+        * Geometry > Boolean operations > Fragments
+        * Selection mode: volumes
+        * Select one volume, press 'e'
+        * Select all other volumes, press 'e'
+        * In the appearing dialog Press 'Create new `.geo` file'
+        * Enable for check: Tools > Options > Geometry > Visibility
+          > Surface labels
+        * Check that not two overlapping contact faces exist anymore
     * In the tree-menu: Modules > Geometry > physical groups > Add
       > Volume
-    * Input name for volume
-    * Select volume symbol (in center of volume) with LMB in the graphic
-      area
-    * Press 'e' to end the selection
+        * Input name for volume
+        * Select small sphere volume symbol with LMB in the
+          graphic area to select volume
+        * Press 'e' to end the selection
+        * Repeat for other volumes
+    * Check existence of created groups via:
+      'Tools > Visibility > Physical groups'
+
 * Add physical groups for coupling surfaces in the same way:
     * In the tree-menu: Modules > Geometry > physical groups > Add
       > Surface
-    * Input name for surface
-    * Select surface symbols (dashed grey lines) with LMB in the graphic
-      area
-    * Hold shift while pressing LMB to deselect surfaces
-    * Press 'e' to end the selection
+        * Input name for coupling surface
+        * Select all surfaces to add via surface symbols (dashed grey
+          lines) with LMB in the graphic area
+        * Hold shift while pressing LMB to deselect surfaces
+        * Press 'e' to end the selection
+        * Repeat for other coupling surfaces
+    * Check existence of created groups via:
+      'Tools > Visibility > Physical groups'
 * Create mesh: In the tree-menu: Modules > Mesh > 3D
 * Export mesh file: File > Export ... > Save As: Gmsh MSH
 

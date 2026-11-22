@@ -25,7 +25,7 @@ from thermca.lpm.cube import Cube
 from thermca.lpm.cyl import Cyl
 from thermca.lpm.asm import Asm, Surf, ForceConts
 from thermca.lpm.lp_part import LPPart
-from thermca.fem.fe_part import FEPart, SFC_TO_CENTER_PLANE, SFC_TO_SFC
+from thermca.fem.fe_part import FEPart, FEPartBody, SFC_TO_CENTER_PLANE, SFC_TO_SFC
 from thermca.mesh import Mesh, TRIANGLE, TETRA
 from thermca.solver import RK23, RK45, LSODA
 
@@ -39,7 +39,7 @@ __all__ = [
     'fluids', 'bearing', 'contact', 'free_conv', 'forced_conv', 'radiation',
     'evaporation', 'combd_film', 'curry', 'ball_screw',
     'Cube', 'Cyl', 'Asm', 'Surf', 'ForceConts', 'LPPart',
-    'lp_parts', 'FEPart', 'Mesh',
+    'lp_parts', 'FEPart', 'FEPartBody', 'Mesh',
     'SFC_TO_CENTER_PLANE', 'SFC_TO_SFC', 'CAPY', 'HEAT', 'COND', 'LINK', 'TEMP',
     'LUMP_NODE_IDX', 'POINT_IDX', 'BODY_POINT_IDX', 'COLOR_BAR', 'HEAT_SRC', 'EDGE',
     'HEAT_SRC_ELEM', 'NAME', 'AXES', 'CONN', 'VOL', 'AREA', 'DEFAULT', 'BRIGHT',
