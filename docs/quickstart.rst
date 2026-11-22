@@ -37,5 +37,6 @@ Further examples
     examples/cutting_disc
     examples/bearing
     examples/flow_heater
+    examples/thermal_network_of_circuit_board
 
 
