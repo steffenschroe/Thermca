@@ -7,8 +7,11 @@ applications, including technical devices, buildings and nature.
 What can it do?
 ===============
 
-It supports analyses of transient thermal behaviour. You can build
-models as a network of the following model elements:
+It supports analyses of transient thermal behaviour.
+
+`Here is an example. <docs/examples/basic_example.ipynb>`_
+
+You can build models as a network of the following model elements:
 
 - Solid state bodies with geometries of rectangular cuboids and
   cylinders as lumped parameter models with temperature dependent
