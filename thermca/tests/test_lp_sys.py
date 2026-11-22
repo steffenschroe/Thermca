@@ -2,6 +2,7 @@
 
 from math import tau
 from numpy import sum as asum, allclose, log
+from scipy.sparse import isspmatrix_csr
 
 from thermca.lpm.asm import Asm
 from thermca.lpm.cube import Cube
@@ -11,6 +12,20 @@ from thermca.lpm.lp_system import LPSystem
 from thermca.lib.lp_parts import block
 from thermca.materials import Solid
 from thermca.static_bcs import TempBC, HeatBC, FilmBC, FluxBC
+
+
+def test_lp_body_heat_field_between_two_cells():
+    with Asm() as asm:
+        cube = Cube(width=2., hgt=1., depth=1., width_div=2)
+        left = Surf(name='left', faces=[cube.face.left])
+        right = Surf(name='right', faces=[cube.face.right])
+    lp = LPSystem(asm, 0., Solid(condy=1., dens=1., spec_heat=1.), False)
+    result = lp.solve([TempBC(left, 0.), TempBC(right, 1.)])
+
+    heat = result[lp]._heat_field()
+    assert isspmatrix_csr(heat)
+    assert heat.shape == (2, 2)
+    assert allclose(heat.toarray(), [[0., .5], [-.5, 0.]])
 
 
 def test_conductance_on_two_horizontal_assembled_blocks():

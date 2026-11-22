@@ -7,10 +7,10 @@ authors = [{name = "Steffen Schroeder"}]
 license = {text = "GPL-3", license_file = "LICENSE.rst"}
 classifiers = ["Development Status :: 3 - Alpha"]
 dependencies = [
+    "numba",
     "numpy",
     'sparse_dot_mkl ; platform_system != "Darwin"',
     "scipy",
-    "sparse",
     "matplotlib",
     "pandas",
     "jupyterlab",

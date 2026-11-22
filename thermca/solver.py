@@ -13,7 +13,6 @@ from scipy.sparse import csr_matrix, diags
 from scipy.integrate import RK23, RK45, LSODA
 from scipy.optimize import OptimizeResult, root
 import numba as nb
-from sparse import DOK
 
 try:
     from sparse_dot_mkl import sparse_qr_solve_mkl
@@ -504,17 +503,9 @@ def store_results(net, time, net_temp, io_temp, res_collector):
     res_collector.net_temps.append(net_temp.copy())
     res_collector.net_capys.append(net.capy.copy())
     res_collector.net_heat_srcs.append(net.heat_src.copy())
-    # Keep the existing multidimensional result format at this boundary.
-    cond = net.cond
-    res_cond = DOK(shape=cond.shape, dtype=cond.dtype)
-    res_cond.data = dict(cond.items())
-    # second copy all values stored in run_cond, don't overwrite anything else
-    run_cond_coo = net.run_cond.tocoo()
-    row_idx, col_idx = run_cond_coo.row, run_cond_coo.col
-    res_cond.aix[row_idx, col_idx] = run_cond_coo.data[:]
-    res_collector.net_conds.append(res_cond)
+    res_collector.net_cond_values.append(net.run_cond.data.copy())
     posn = net.posn.copy()
-    res_collector.net_clean_conds.append(net.clean_run_cond.todense())
+    res_collector.net_clean_cond_values.append(net.clean_run_cond.data.copy())
     res_collector.net_posns.append(posn)
     if io_temp.size > 0:
         res_collector.io_temps.append(io_temp)
@@ -522,13 +513,16 @@ def store_results(net, time, net_temp, io_temp, res_collector):
     # are available. Ordinary area-mean temperatures cannot reconstruct them.
     lp_heats = {}
     if net._lp_ios:
+        lp_link_temps = []
         lp_states = io_temp.view(res_collector.io_temp_dt)[0]['lp']
         for i, io in enumerate(net._lp_ios):
             body_temp = lp_states[str(i)]
             inputs = io.link_temps if io.link_temps is not None else net_temp[io.link_elem_net_idxs]
+            lp_link_temps.append(inputs.copy() if io.link_temps is not None else inputs)
             for j, (src, dst) in enumerate(zip(io.link_self_net_idxs, io.link_elem_net_idxs)):
                 if (dst, src) not in lp_heats:
                     lp_heats[src, dst] = float(io.L_film_margs[:, j] @ (body_temp - inputs[j]))
+        res_collector.lp_link_temps.append(lp_link_temps)
     res_collector.lp_link_heats.append(lp_heats)
     if net._lp_ios:
         lp_M_diag = [lp_io.lp_sys.M_diag.copy() for lp_io in net._lp_ios]

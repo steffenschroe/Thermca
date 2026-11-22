@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from thermca import (Asm, Cube, Surf, Model, Solid, LPPart, FEPart, CondLink,
-                     FilmLink, BoundNode, StatNode, HeatSource, Network, Node)
+                     FilmLink, FlowLink, MatlNode, BoundNode, StatNode, HeatSource,
+                     Network, Node)
 from thermca.lpm.lp_io import film_marg_series
 from thermca.tests.test_mesh import mesh
 
@@ -142,14 +143,132 @@ def test_saved_heat_uses_each_states_material_and_film(reverse):
                             marg_dof_idxs=system.marg_dof_idxs)
     expected = []
     src, dst = io.link_self_net_idxs[0], io.link_elem_net_idxs[0]
-    for i, temp in enumerate(states):
+    clean_conds = data.net_clean_conds.gather([src], [dst])[:, 0]
+    effective_conds = data.net_conds.gather([src], [dst])[:, 0]
+    assert data.net_conds.topology is data.net_clean_conds.topology
+    expected_conds = (1. + (data.net_temps[:, src] + data.net_temps[:, dst])/200.) * net.link_areas(link)
+    np.testing.assert_allclose(clean_conds, expected_conds)
+    np.testing.assert_array_equal(result[link].cond(), clean_conds)
+    assert data.net_clean_conds.values.shape == (len(data.times), net.clean_run_cond.nnz)
+    for i, (temp, conductance) in enumerate(zip(states, clean_conds)):
         saved.L = data.lp_Lss[i][0]
-        films = np.array([data.net_clean_conds[i, src, dst] / system.surf_areas[0]])
+        films = np.array([conductance / system.surf_areas[0]])
         weights = film_marg_series(saved, films, np.array([0]))[:, 0]
+        np.testing.assert_allclose(effective_conds[i], weights.sum())
         power = weights @ (data.net_temps[i, dst]-temp)
         expected.append(-power if reverse else power)
     np.testing.assert_allclose(result[link].heat(), expected, rtol=1e-12, atol=1e-11)
     # The plotting matrix and API must use the same sign and saved values.
     i0, i1 = net.elem_idx[link.elem0][0], net.elem_idx[link.elem1][0]
-    matrix_values = [data.net_heats[i, i0, i1] for i in range(len(data.times))]
+    assert data.net_heats.topology is data.net_conds.topology
+    matrix_values = data.net_heats.gather([i0], [i1])[:, 0]
     np.testing.assert_allclose(matrix_values, expected, rtol=1e-12, atol=1e-11)
+    np.testing.assert_array_equal(data.net_heats.gather([i1], [i0])[:, 0], -matrix_values)
+
+
+def test_csr_history_gathers_directed_pairs_and_missing_entries():
+    from scipy.sparse import csr_matrix
+    from thermca.resultdata import _CSRHistory, _CSRTopology
+
+    topology = csr_matrix(([0., 3.], ([0, 1], [1, 0])), shape=(3, 3))
+    history = _CSRHistory(_CSRTopology(topology), np.array([[0., 3.], [5., 7.]]))
+    np.testing.assert_array_equal(
+        history.gather([0, 1, 2, 0], [1, 0, 1, 1]),
+        [[0., 3., 0., 0.], [5., 7., 0., 5.]],
+    )
+    assert history.gather([], []).shape == (2, 0)
+
+
+def test_effective_history_preserves_directed_flow_and_plot_filter():
+    from thermca.lib import fluids
+    from thermca.plot.result import _get_net_para_idxs
+
+    with Model() as model:
+        dest = MatlNode(vol=1., matl=fluids.air, init_temp=20.)
+        src = MatlNode(vol=1., matl=fluids.air, init_temp=30.)
+        flow = FlowLink(dest, src, vol_flow=.01)
+        boundary = BoundNode(temp=20.)
+        CondLink(dest, boundary, cond=1.)
+    net = Network(model)
+    result = net.sim((0., .1), method='LSODA', progress_bar=False)
+    data = result._data
+    row, col = net.elem_idx[dest], net.elem_idx[src]
+    conductance = .01 * np.mean(fluids.air.vol_capy_interp([20., 30.]))
+    np.testing.assert_allclose(data.net_conds.gather(row, col), conductance)
+    np.testing.assert_allclose(result[flow].cond(), conductance)
+    np.testing.assert_array_equal(data.net_conds.gather(col, row), 0.)
+    np.testing.assert_allclose(
+        result[flow].heat(), conductance * (result[dest].temp() - result[src].temp())
+    )
+    symmetric, directed, *_ = _get_net_para_idxs(data)
+    boundary_idx = net.elem_idx[boundary]
+    for rows, cols in symmetric:
+        np.testing.assert_array_equal(rows, np.maximum(row, boundary_idx))
+        np.testing.assert_array_equal(cols, np.minimum(row, boundary_idx))
+    for rows, cols in directed:
+        np.testing.assert_array_equal(rows, row)
+        np.testing.assert_array_equal(cols, col)
+
+
+def test_time_constants_for_connected_and_isolated_nodes():
+    with Model() as model:
+        connected = Node(capy=6., init_temp=30.)
+        CondLink(connected, BoundNode(temp=20.), cond=2.)
+        isolated = Node(capy=4.)
+        stationary = StatNode()
+    net = Network(model)
+    result = net.sim((0., .1), method='LSODA', progress_bar=False)
+    time_consts = result._data.net_time_consts
+    np.testing.assert_array_equal(time_consts[:, net.elem_idx[connected]], 3.)
+    np.testing.assert_array_equal(time_consts[:, net.elem_idx[isolated]], np.inf)
+    np.testing.assert_array_equal(time_consts[:, net.elem_idx[stationary]], 0.)
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+def test_condlink_and_flowlink_cannot_share_endpoints(reverse):
+    from thermca.lib import fluids
+
+    with Model() as model:
+        dest = MatlNode(vol=1., matl=fluids.air)
+        src = MatlNode(vol=1., matl=fluids.air)
+        FlowLink(dest, src, .01)
+        first, second = (src, dest) if reverse else (dest, src)
+        CondLink(first, second, 2.)
+    with pytest.raises(ValueError, match='CondLink and a FlowLink'):
+        Network(model)
+
+
+@pytest.mark.parametrize('link_type', [CondLink, FilmLink, FlowLink])
+def test_self_links_are_rejected(link_type):
+    with Model():
+        target = (LPPart(asm=assembly(), matl=material()).surf.contact
+                  if link_type is FilmLink else BoundNode(temp=20.))
+        with pytest.raises(ValueError, match='Self-links'):
+            link_type(target, target, 1.)
+
+
+def test_lp_joint_plot_powers_match_saved_heat_in_both_directions():
+    from thermca.plot.result import get_lp_part_dat
+
+    with Model() as model:
+        hot = LPPart(asm=assembly(), matl=material(), init_temp=80., temp_dependent=True)
+        cold = LPPart(asm=assembly(), matl=material(), init_temp=20., temp_dependent=True)
+        joint = CondLink(hot.surf.contact, cold.surf.contact, lambda a, b, m: 1. + a/100.)
+    net = Network(model)
+    result = net.sim((0., .1), method='LSODA', progress_bar=False)
+    data = result._data
+    for ti in (0, len(data.times) - 1):
+        heat = result[joint].heat()[ti]
+        assert heat > 0.
+        temps = data.io_temps[ti].view(data.io_temp_dt)[0]['lp']
+        for i, (part, io) in enumerate(zip(net._lp_parts, net._lp_ios)):
+            pairs = io.link_elem_net_idxs, io.link_self_net_idxs
+            plot = get_lp_part_dat(
+                part, io, data.lp_M_diagss[ti][i], data.lp_Lss[ti][i], temps[str(i)],
+                data.net_clean_conds.gather(*pairs, time_index=ti),
+                data.net_conds.gather(*pairs, time_index=ti),
+                data.lp_link_temps[ti][i], data.net_heat_srcs[ti], data.net_posns[ti],
+            )
+            nfaces = len(io.lp_sys.surf_face_areas[0])
+            np.testing.assert_allclose(plot[3][-nfaces:].sum(), -heat if part is hot else heat,
+                                       rtol=1e-12, atol=1e-12)

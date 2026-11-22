@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from numpy import (
     array,
     atleast_2d,
-    empty,
+    bincount,
     inf,
     divide,
     float64,
@@ -15,8 +15,12 @@ from numpy import (
     asarray,
     hstack,
     dtype,
+    arange,
+    diff,
+    repeat,
+    zeros,
+    zeros_like,
 )
-from sparse import DOK, COO
 from scipy import spatial
 from scipy.interpolate import interp1d
 from scipy.sparse import csr_matrix
@@ -30,7 +34,7 @@ except ImportError:
     pandas_installed = False
 
 import thermca.plot.result as plot
-from thermca.links import BaseLink
+from thermca.links import BaseLink, FlowLink
 
 if TYPE_CHECKING:
     from thermca.network import Network
@@ -58,12 +62,50 @@ class _ResultCollector:
     net_capys: list[ndarray] = field(default_factory=list)
     net_heat_srcs: list[ndarray] = field(default_factory=list)
     net_posns: list[ndarray] = field(default_factory=list)
-    net_conds: list[ndarray] = field(default_factory=list)
-    net_clean_conds: list[ndarray] = field(default_factory=list)
+    net_cond_values: list[ndarray] = field(default_factory=list)
+    net_clean_cond_values: list[ndarray] = field(default_factory=list)
     io_temps: list[ndarray] = field(default_factory=list)
     lp_M_diagss: list[ndarray] = field(default_factory=list)
     lp_Lss: list[csr_matrix] = field(default_factory=list)
     lp_link_heats: list[dict] = field(default_factory=list)
+    lp_link_temps: list[list[ndarray]] = field(default_factory=list)
+
+
+class _CSRTopology:
+    """Shared network entries in CSR data order."""
+
+    def __init__(self, topology: csr_matrix):
+        self.shape = topology.shape
+        self.rows = repeat(arange(topology.shape[0]), diff(topology.indptr))
+        # Store one-based column offsets so absent pairs map to zero.
+        self._columns = csr_matrix(
+            (arange(1, topology.nnz + 1), topology.indices.copy(), topology.indptr.copy()),
+            shape=topology.shape,
+        )
+        self.cols = self._columns.indices
+
+    def offsets(self, rows, cols):
+        """Get the one-based offsets of paired entries, or zero for missing pairs."""
+        if len(rows) == 0:
+            return arange(0)
+        return asarray(self._columns[rows, cols]).ravel()
+
+
+class _CSRHistory:
+    """Values at saved times on a shared, fixed CSR topology."""
+
+    def __init__(self, topology: _CSRTopology, values: ndarray):
+        self.topology = topology
+        self.values = values
+
+    def gather(self, rows, cols, time_index=None):
+        """Gather directed pairs for all saved times or one saved time."""
+        values = self.values if time_index is None else self.values[time_index]
+        columns = self.topology.offsets(rows, cols)
+        present = columns != 0
+        gathered = zeros((*values.shape[:-1], len(columns)), dtype=values.dtype)
+        gathered[..., present] = values[..., columns[present] - 1]
+        return gathered
 
 
 class Result:
@@ -412,13 +454,11 @@ class LinkProcessing:
         if isinstance(self.link.elem0, LPPartSurf) or isinstance(
             self.link.elem1, LPPartSurf
         ):
-            cond = self.data.net_clean_conds[:, self.idxs1, self.idxs0].T.sum(axis=0)
+            cond = self.data.net_clean_conds.gather(self.idxs1, self.idxs0).sum(axis=1)
+        elif isinstance(self.link, FlowLink):
+            cond = self.data.net_conds.gather(self.idxs0, self.idxs1).sum(axis=1)
         else:
-            cond = (
-                self.data.net_conds.vix[:, self.idxs1, self.idxs0]
-                .todense()
-                .T.sum(axis=1)
-            )  # could be summed as coo to save memory
+            cond = self.data.net_conds.gather(self.idxs1, self.idxs0).sum(axis=1)
         if time is None:
             result = cond
         else:
@@ -500,7 +540,7 @@ class LinkProcessing:
         Returns:
             Heat flow on given times
         """
-        heat = self.data.net_heats.vix[:, self.idxs0, self.idxs1].todense().T.sum(axis=1)
+        heat = self.data.net_heats.gather(self.idxs0, self.idxs1).sum(axis=1)
         if time is None:
             result = heat
         else:
@@ -641,15 +681,17 @@ class ResultData:
         net_capys: Network capacities
         net_heat_srcs: Network heat sources
         net_posns: Network node positions
-        net_time_consts: Network node time constants
+        net_time_consts: Capacity divided by the row sum of effective conductances.
+            With zero row conductance, a positive capacity gives an infinite
+            time constant and a zero capacity gives zero.
         net_conds: Network conductance matrices
-        net_clean_conds: Network conductance matrices without leaking
-            conductance from LPParts
-        net_heats:Network heat flow matrices
+        net_clean_conds: Network conductances before including LP margin conductances
+        net_heats: Network heat flows
         io_temps: Part temperatures
         io_temp_dt: Recarray datatype for 'io_temps' access
         lp_M_diagss: LPPart capacities
         lp_Lss: LPPart conductance matrices
+        lp_link_temps: Accepted input temperatures for LP links at each saved time
     """
 
     def __init__(
@@ -661,13 +703,14 @@ class ResultData:
         net_heat_srcs: ndarray,
         net_posns: ndarray,
         net_time_consts: ndarray,
-        net_conds: DOK,
-        net_clean_conds: ndarray,
-        net_heats: DOK,
+        net_conds: _CSRHistory,
+        net_clean_conds: _CSRHistory,
+        net_heats: _CSRHistory,
         io_temps: ndarray,
         io_temp_dt,
         lp_M_diagss: list,
         lp_Lss: list[csr_matrix],
+        lp_link_temps: list[list[ndarray]],
     ):
         self.network = network
         self.net_posns = asarray(net_posns)  # shape=(time_slot_count, node_count, 3)
@@ -679,32 +722,37 @@ class ResultData:
             net_heat_srcs
         )  # shape=(time_slot_count, node_count))
         self.net_time_consts = asarray(net_time_consts)
-        self.net_conds = net_conds  # sparse.DOK
-        self.net_clean_conds = asarray(net_clean_conds)
-        self.net_heats = net_heats  # sparse.DOK
+        self.net_conds = net_conds
+        self.net_clean_conds = net_clean_conds
+        self.net_heats = net_heats
         self.time_slot_count = len(times)
         self.num_net_nodes = len(net_temps[0])
         self.io_temp_dt = io_temp_dt
         self.lp_M_diagss = lp_M_diagss
         self.lp_Lss = lp_Lss
+        self.lp_link_temps = lp_link_temps
 
     @classmethod
     def from_collector(cls, network, collector):
-        time_slot_count = len(collector.times)
-        node_count = len(collector.net_temps[0])
         # TODO: think about to evaluate heats (and time_consts) lazy because of memory usage
         temps = array(collector.net_temps)
         capys = array(collector.net_capys)
-        heats, time_consts = cls._calc_heat_and_time_const(
-            collector.net_conds, temps, capys
-        )
-        for heat, lp_heats in zip(heats, collector.lp_link_heats):
-            for (src, dst), power in lp_heats.items():
-                heat[src, dst] = power
-                heat[dst, src] = -power
-        shape = (time_slot_count, node_count, node_count)
-        conds = cls._create_sparse_arrays_over_all_times(collector.net_conds, shape)
-        heats = cls._create_sparse_arrays_over_all_times(heats, shape)
+        topology = _CSRTopology(network.run_cond)
+        conds = _CSRHistory(topology, array(collector.net_cond_values))
+        heat_values, time_consts = cls._calc_heat_and_time_const(conds, temps, capys)
+        # LP powers use the distributed wall temperatures and the accepted
+        # film-margin conductances. Reuse the same offsets for every saved state.
+        lp_pairs = tuple(collector.lp_link_heats[0])
+        if lp_pairs:
+            src, dst = zip(*lp_pairs)
+            forward = topology.offsets(src, dst) - 1
+            reverse = topology.offsets(dst, src) - 1
+            if (forward < 0).any() or (reverse < 0).any():
+                raise ValueError('An LP interface is missing from the result topology.')
+            for heat, lp_heats in zip(heat_values, collector.lp_link_heats):
+                powers = array([lp_heats[pair] for pair in lp_pairs])
+                heat[forward] = powers
+                heat[reverse] = -powers
         result_data = ResultData(
             network=network,
             times=array(collector.times),  # shape=(time_slot_count,)
@@ -718,68 +766,35 @@ class ResultData:
             ),  # shape=(time_slot_count, node_count, 3),
             net_time_consts=time_consts,
             net_conds=conds,
-            net_clean_conds=array(collector.net_clean_conds),
-            net_heats=heats,
+            net_clean_conds=_CSRHistory(
+                topology, array(collector.net_clean_cond_values)
+            ),
+            net_heats=_CSRHistory(topology, heat_values),
             io_temps=array(collector.io_temps),
             io_temp_dt=collector.io_temp_dt,
             lp_M_diagss=collector.lp_M_diagss,
             lp_Lss=collector.lp_Lss,
+            lp_link_temps=collector.lp_link_temps,
         )
         return result_data
 
     @staticmethod
-    def _calc_heat_and_time_const(coll_conds, temps, capys):
-        """Calculate heat flow and time constants from iteration result data
-
-        transform res_cond to sparse.COO array
-        calculate res_heat and res_capy
-        combine res_cond and res_capy to sparse.COO arrays res_conds and res_capys over all times
-        """
-        time_slot_count = len(temps)
-        node_count = len(temps[0])
-        time_consts = empty((time_slot_count, node_count))
-        heats = []
-        for temp, res_capy, cond, time_const in zip(
-            temps, capys, coll_conds, time_consts
+    def _calc_heat_and_time_const(conds, temps, capys):
+        """Calculate link powers and node time constants from saved conductances."""
+        topology = conds.topology
+        rows, cols = topology.rows, topology.cols
+        time_consts = zeros(temps.shape)
+        time_consts[capys > 0.] = inf
+        heats = zeros_like(conds.values)
+        for temp, capy, values, heat, time_const in zip(
+            temps, capys, conds.values, heats, time_consts
         ):
-            # make a copy
-            # emulate DOK.copy() because it does not exist,
-            # don't transfer data to DOK.__init__ because internal copy is expensive
-            patched_cond = DOK(
-                shape=cond.shape, dtype=cond.dtype, fill_value=cond.fill_value
-            )
-            patched_cond.data = cond.data.copy()
-            cond_data = patched_cond.data
-            # infs to 0.s
-            for key, value in cond_data.items():
-                if value == inf:
-                    cond_data[key] = 0.0
-            # temp = COO.from_numpy(res_temp)
-            # dtemp = (temp[:, None] - temp)  # creates big amount of memory
-            # res_heat = cond.to_coo()*dtemp
-            patched_cond = patched_cond.to_coo()
-            cond_idxs = patched_cond.nonzero()
-            dtemp = COO(
-                cond_idxs, temp[cond_idxs[0]] - temp[cond_idxs[1]], patched_cond.shape
-            )
-            res_heat = patched_cond * dtemp
-            heats.append(DOK.from_coo(res_heat))
-            csum = cond.to_coo().sum(axis=1).todense()
-            divide(res_capy, csum, out=time_const, where=csum != 0)
+            active = (values != 0.) & (values != inf)
+            src, dst = rows[active], cols[active]
+            heat[active] = values[active] * (temp[src] - temp[dst])
+            csum = bincount(rows, weights=values, minlength=topology.shape[0])
+            divide(capy, csum, out=time_const, where=csum != 0)
         return heats, time_consts
-
-    @staticmethod
-    def _create_sparse_arrays_over_all_times(list_of_dok_arrays, shape):
-        """Combines sparse arrays for each result point in time to a sparse
-        array containing all points in time.
-        """
-        # sparse.COO has no vindex ability needed to extract element related results
-        # -> use patched DOK for now
-        res = DOK(shape=shape, dtype=float64)
-        for i, c in enumerate(list_of_dok_arrays):
-            for k, v in c.data.items():
-                res.data[(i, *k)] = v
-        return res
 
     def __len__(self):
         return self.time_slot_count

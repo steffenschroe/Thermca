@@ -8,12 +8,11 @@ from typing import TYPE_CHECKING, Optional
 from numpy import (
     zeros, logical_and, nonzero, where, pi,inf, mean, sum as asum, min as amin, add,
     max as amax, abs as aabs, int64, array, vstack, hstack, column_stack, sqrt, arange,
-    full, errstate, isinf, isfinite, minimum, maximum, tril, setdiff1d, unique
+    full, errstate, isinf, isfinite, minimum, maximum, tril, setdiff1d, unique, divide
 )
 # fmt: on
 
 from scipy.sparse import tril
-from sparse import tril as stril
 import pyvista as pv
 
 from thermca.plot import primitives as pp
@@ -41,7 +40,8 @@ POINT_IN_TIME = 'point in time'
 
 
 def get_lp_part_dat(
-    lp_part, lp_io, M_diag, L, temps, net_clean_cond, net_temp, net_heat_src, net_posn
+    lp_part, lp_io, M_diag, L, temps, film_conductances, effective_conductances,
+    link_temps, net_heat_src, net_posn,
 ):
     """Get flat arrays of lumped parameters from result of lp_part"""
 
@@ -63,12 +63,12 @@ def get_lp_part_dat(
     num_cond_dof = L.shape[0]
     film_dof_idxs = arange(len(lp_io.films)) + num_cond_dof
     conn_net_node_posns = []
-    for surf_idx, film_cond, film_temp, film_dof_idx, link_node_posn in zip(
+    for surf_idx, film_cond, effective_cond, film_temp, lp_joint, film_dof_idx, link_node_posn in zip(
         lp_io.film_surf_idxs,  # Indices of surfaces linked with films
-        net_clean_cond[
-            lp_io.link_elem_net_idxs, lp_io.link_self_net_idxs
-        ],  # Conducances of film links
-        net_temp[lp_io.link_elem_net_idxs],  # Temperatures of linked network elements
+        film_conductances,
+        effective_conductances,
+        link_temps,
+        lp_io.external_film_idxs,
         film_dof_idxs,  # Indices of connected elements as points added to the end
         net_posn[lp_io.link_elem_net_idxs],  # Posn. of linked network elements
     ):
@@ -88,7 +88,15 @@ def get_lp_part_dat(
         plot_col.append(row_idxs)
         plot_cond.append(film_conds)
         # Heat
-        marg_film_conds = 1.0 / (1.0 / marg_conds + 1.0 / film_conds)
+        if lp_joint:
+            # The solver distributes the two-sided joint conductance in
+            # proportion to this side's margin conductances.
+            margin_sum = marg_conds.sum()
+            marg_film_conds = marg_conds * (effective_cond / margin_sum if margin_sum else 0.)
+        else:
+            total = film_conds + marg_conds
+            marg_film_conds = divide(film_conds * marg_conds, total,
+                                     out=zeros(num_faces), where=total != 0.)
         marg_film_heats = marg_film_conds * (film_temp - temps[col_idxs])
         plot_heat.append(marg_film_heats)  # For margin
         plot_heat.append(marg_film_heats)  # Same heat for film
@@ -138,13 +146,23 @@ def get_lp_part_dat(
 
 def _get_net_para_idxs(res):
     """Indices for network parameter types"""
-    # Indices for "ordinary" conductance, only upper triangle to prevent redundancy
+    # Keep one triangle of symmetric links and every directed asymmetric link.
     conds_sym_idx = []
     conds_asym_idx = []
-    for i in range(res.net_conds.shape[0]):
-        cond = res.net_conds.vix[i].to_coo()
-        conds_sym_idx.append(((cond == cond.T) * (stril(cond) != 0)).nonzero())
-        conds_asym_idx.append(((cond != cond.T) * (cond != 0)).nonzero())
+    history = res.net_conds
+    rows, cols = history.topology.rows, history.topology.cols
+    reverse_offsets = history.topology.offsets(cols, rows)
+    has_reverse = reverse_offsets != 0
+    lower_triangle = rows >= cols
+    for values in history.values:
+        reverse_values = zeros(values.shape, dtype=values.dtype)
+        reverse_values[has_reverse] = values[reverse_offsets[has_reverse] - 1]
+        symmetric = values == reverse_values
+        active = values != 0.
+        ordinary = active & symmetric & lower_triangle
+        directed = active & ~symmetric
+        conds_sym_idx.append((rows[ordinary], cols[ordinary]))
+        conds_asym_idx.append((rows[directed], cols[directed]))
 
     capys_inf_idx = []
     capys_zero_idx = []
@@ -270,7 +288,6 @@ def _calc_para_scale_dat(
         lp_cond = lp_conds[ti] if lp_conds else array([])
         lp_heat = lp_heats[ti] if lp_heats else array([])
         # Sum of capacities, conductances and heat flows each drawn with equal total volume
-        cond_glob, heat_glob = res.net_conds.vix[ti], res.net_heats.vix[ti]
         # Infinite capacities get average volume symbols
         capys_inf[ti] = mean(
             hstack((capy_glob[capys_ord_idx[ti]], part_capys, lp_capy))
@@ -282,16 +299,16 @@ def _calc_para_scale_dat(
             + sum(part_capys)
             + sum(lp_capy)
         )
-        cond_sym = cond_glob.aix[conds_sym_idx[ti]]
+        cond_sym = res.net_conds.gather(*conds_sym_idx[ti], time_index=ti)
         cond_inf_mask = cond_sym != float('inf')
         conds_sum[ti] = (
             sum(cond_sym[cond_inf_mask])
-            + sum(cond_glob.aix[conds_asym_idx[ti]])
+            + sum(res.net_conds.gather(*conds_asym_idx[ti], time_index=ti))
             + sum(sum(conds) for conds in part_sfc_conds)
             + sum(lp_cond)
         )
         # Heat transport not considered in heat flow symbols
-        heat_sym = heat_glob.aix[conds_sym_idx[ti]]
+        heat_sym = res.net_heats.gather(*conds_sym_idx[ti], time_index=ti)
         heats_sum[ti] = (
             sum(abs(heat_sym[cond_inf_mask]))
             + sum(hsrc[heat_srcs_idx[ti]])
@@ -412,8 +429,6 @@ def params(
     font_size, small_line, thick_line = pp._adjust_drawings_to_screen_dpi(dpi)
 
     ti = aabs(res_data.times - time).argmin()  # nearest result index for given time
-    net_cond = res_data.net_conds.vix[ti]
-    net_heat = res_data.net_heats.vix[ti]
     net_capy = res_data.net_capys[ti]
     net_temp = res_data.net_temps[ti]
     net_hsrc = res_data.net_heat_srcs[ti]
@@ -442,24 +457,31 @@ def params(
     obs_src_heat_idxs = []
     if lp_parts:
         lp_ios = net._lp_ios
+        film_histories = [
+            res_data.net_clean_conds.gather(io.link_elem_net_idxs, io.link_self_net_idxs)
+            for io in lp_ios
+        ]
+        effective_histories = [
+            res_data.net_conds.gather(io.link_elem_net_idxs, io.link_self_net_idxs)
+            if io.external_film_idxs.any() else films
+            for io, films in zip(lp_ios, film_histories)
+        ]
         # Iterate over result time points
-        for (
+        for time_idx, (
             M_diags,
             Ls,
             io_temp,
-            net_clean_cond,
-            net_temp,
+            link_temps,
             net_heat_src,
             net_posn,
-        ) in zip(
+        ) in enumerate(zip(
             res_data.lp_M_diagss,
             res_data.lp_Lss,
             res_data.io_temps,
-            res_data.net_clean_conds,
-            res_data.net_temps,
+            res_data.lp_link_temps,
             res_data.net_heat_srcs,
             res_data.net_posns,
-        ):
+        )):
             # Collect params in flat arrays over all LPParts
             full_offsset = 0
             capy_offsset = 0  # Only internal capacities, without linked nodes
@@ -478,8 +500,9 @@ def params(
             obs_link_idxs0, obs_link_idxs1 = [], []
             io_temp_view = io_temp.view(dtype=res_data.io_temp_dt)
             lp_temp = io_temp_view[0]['lp']
-            for lp_part, lp_io, M_diag, L, temp in zip(
-                lp_parts, lp_ios, M_diags, Ls, lp_temp
+            for lp_part, lp_io, M_diag, L, temp, film_history, effective, link_temp in zip(
+                lp_parts, lp_ios, M_diags, Ls, lp_temp, film_histories, effective_histories,
+                link_temps,
             ):
                 (
                     row,
@@ -497,8 +520,9 @@ def params(
                     M_diag,
                     L,
                     temp,
-                    net_clean_cond,
-                    net_temp,
+                    film_history[time_idx],
+                    effective[time_idx],
+                    link_temp,
                     net_heat_src,
                     net_posn,
                 )
@@ -780,7 +804,7 @@ def params(
         # The conductance of forced heat flows is a capacity flow:
         # mass flow * spec. heat capacity.
         # This value is plotted as a directed conductance.
-        heat_flow = net_heat.aix[link_idxs0, link_idxs1]
+        heat_flow = res_data.net_heats.gather(link_idxs0, link_idxs1, time_index=ti)
         sym_heat_flow = where(cond_is_sym, heat_flow, 0.0)
         # also don't draw inf heat flow at inf conductance
         sym_heat_flow = where(isfinite(sym_heat_flow), sym_heat_flow, 0.0)
@@ -798,7 +822,7 @@ def params(
         heat_lgth = where(heat_lgth == 0.0, 1e-16, heat_lgth)
 
         # conductance cylinders
-        c = net_cond.aix[link_idxs0, link_idxs1]
+        c = res_data.net_conds.gather(link_idxs0, link_idxs1, time_index=ti)
         c[isinf(c)] = 0.0  # don't draw infinity conductance of MergeLink
         cond_dirn = -heat_dirn
         cond_rad = calc_cond_rad(c * cond_scale)

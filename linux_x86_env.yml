@@ -7,9 +7,9 @@ dependencies:
   - python=3.12
   - "libblas=*=*mkl"
   - numpy
+  - numba
   - sparse_dot_mkl
   - scipy
-  - sparse
   - matplotlib
   - pandas
   - jupyterlab

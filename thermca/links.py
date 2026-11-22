@@ -31,6 +31,8 @@ class BaseLink(ModelElement):
     """
 
     def __init__(self, elem0: NetElement, elem1: NetElement):
+        if elem0 is elem1:
+            raise ValueError('Self-links are not supported.')
         if (isinstance(elem0, LPPartSurf) and isinstance(elem1, LPPartSurf)
                 and elem0.part is elem1.part):
             raise ValueError('Links between two surfaces of the same LP part are not supported.')

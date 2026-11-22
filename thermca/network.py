@@ -184,6 +184,10 @@ class Network:
                       self._link_elems[CondLink] + self._link_elems[FilmLink]]
         if len(set(link_pairs)) != len(link_pairs):
             raise ValueError('Parallel CondLink or FilmLink objects between the same endpoints are not supported.')
+        flow_pairs = {frozenset((link.elem0, link.elem1)) for link in self._link_elems[FlowLink]}
+        if any(frozenset((link.elem0, link.elem1)) in flow_pairs
+               for link in self._link_elems[CondLink]):
+            raise ValueError('A CondLink and a FlowLink cannot connect the same pair of nodes.')
         (
             self.elem_idx,
             self._node_count,

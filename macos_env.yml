@@ -6,8 +6,8 @@ dependencies:
   - python=3.12
   - "libblas=*=*accelerate"
   - numpy
+  - numba
   - scipy
-  - sparse
   - matplotlib
   - pandas
   - jupyterlab

@@ -6,7 +6,6 @@ from functools import wraps
 from numpy import zeros, hstack, ones, ndarray, add, empty, sum as asum
 from scipy.sparse import diags
 from scipy.sparse.linalg import spsolve
-from sparse import COO
 
 from thermca.lpm.asm import Asm
 from thermca.lpm.asm import Surf
@@ -360,17 +359,11 @@ class ResultProcessing:
         return asum(self.res_marg_flows.T[surf_idx])
 
     def _heat_field(self):
+        """Return the heat flowing into each body node from other body nodes."""
         if self.elem == self.lp_sys:
-            # temp = COO.from_numpy(res_temp)
-            # dtemp = (temp[:, None] - temp)  # May consume big amount of memory
-            # res_heat = cond.to_coo()*dtemp
-            cond = COO.from_scipy_sparse(self.lp_sys.L[: self.lp_sys.dof])
-            cond_idxs = cond.nonzero()
-            dtemp = COO(
-                cond_idxs,
-                self.temps[cond_idxs[0]] - self.temps[cond_idxs[1]],
-                cond.shape,
-            )
-            return (cond * dtemp).tocsr()
-        # surf_idx = self.lp_part.surf_names.index(self.elem.name)
-        # return self.lp_part.C_marg.T[surf_idx]
+            # Virtual surface nodes have separate boundary-flow results.
+            dof = self.lp_sys.dof
+            heat = self.lp_sys.L[:dof, :dof].tocoo()
+            heat.data *= self.temps[heat.row] - self.temps[heat.col]
+            heat.eliminate_zeros()
+            return heat.tocsr()

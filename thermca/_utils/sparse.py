@@ -87,10 +87,7 @@ def _sub_matrix_calc(
     # print(matrix.shape, row_start, row_stop, col_start, col_stop, sub_data, sub_indices, sub_indptr)
     col_len = col_stop - col_start
     row_len = row_stop - row_start
-    if col_len == 0 or row_len == 0:
-        shape = (0, 0)
-    else:
-        shape = (row_len, col_len)
+    shape = (row_len, col_len)
     return (
         array(sub_data),
         array(sub_indices),

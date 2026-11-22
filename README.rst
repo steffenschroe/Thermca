@@ -74,7 +74,6 @@ The following python packages are required:
 * scipy: Sparse matrix, interpolation and equation solver
 * scikit-fem: Finite element routines
 * pyvista: 3D-plotting
-* sparse: Sparse arrays
 * numba: Speed up algorithms written in python
 * pandas: Plotting and analysing result data
 * meshio: Convert mesh files

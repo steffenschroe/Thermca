@@ -7,9 +7,36 @@ from thermca.links import CondLink
 from thermca.source import HeatSource
 from thermca.input import Input
 from numpy import set_printoptions
+from numpy.testing import assert_allclose
 
 
 set_printoptions(formatter={'float': '{: 0.3f}'.format})
+
+
+def test_two_insulated_masses_exchange_heat_and_conserve_energy():
+    hot_capacity, cold_capacity = 2., 3.
+    hot_initial, cold_initial = 80., 20.
+    conductance = 1.5
+    with Model() as insulated:
+        hot = Node(capy=hot_capacity, init_temp=hot_initial)
+        cold = Node(capy=cold_capacity, init_temp=cold_initial)
+        CondLink(hot, cold, cond=conductance)
+
+    result = Network(insulated).sim(
+        (0., 8.), method='LSODA', rel_tol=1e-9, abs_tol=1e-11, progress_bar=False
+    )
+    hot_temp, cold_temp = result[hot].temp(), result[cold].temp()
+    energy = hot_capacity * hot_initial + cold_capacity * cold_initial
+    total_capacity = hot_capacity + cold_capacity
+    equilibrium = energy / total_capacity
+    decay_rate = conductance * (1. / hot_capacity + 1. / cold_capacity)
+    difference = (hot_initial - cold_initial) * exp(-decay_rate * result.time())
+    assert_allclose(hot_temp, equilibrium + cold_capacity / total_capacity * difference,
+                    rtol=0., atol=1e-6)
+    assert_allclose(cold_temp, equilibrium - hot_capacity / total_capacity * difference,
+                    rtol=0., atol=1e-6)
+    assert_allclose(hot_capacity * hot_temp + cold_capacity * cold_temp, energy,
+                    rtol=0., atol=1e-10)
 
 
 # first build the test model
