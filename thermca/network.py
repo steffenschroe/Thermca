@@ -816,6 +816,7 @@ class Network:
         # Prepare each algebraic heat balance. LP ports contribute their actual
         # distributed power, rather than an area-mean temperature approximation.
         self._stationary_balances = []
+        self._stationary_neighbors = []
         for node_idx in self.stationary_elem_idxs:
             ports = []
             lp_neighbors = set()
@@ -824,30 +825,37 @@ class Network:
                     ports.append((io, k, solve_idx))
                     lp_neighbors.add(io.link_self_net_idxs[k])
             start, stop = self.run_cond.indptr[node_idx:node_idx+2]
+            neighbors = self.run_cond.indices[start:stop]
+            self._stationary_neighbors.append(neighbors[neighbors != node_idx])
             data_idxs = array([i for i in range(start, stop)
                                if self.run_cond.indices[i] != node_idx
                                and self.run_cond.indices[i] not in lp_neighbors], dtype=int64)
             self._stationary_balances.append(
                 (node_idx, self.run_cond.indices[data_idxs].copy(), data_idxs, tuple(ports)))
 
-    def _stationary_heat_balance(self, net_temp, lp_solve_temp):
-        """Return physical power residuals, power scales, and total conductances."""
+    def _stationary_heat_balance(self, net_temp, lp_solve_temp, *, power_only=False):
+        """Return net powers and, unless skipped, power scales and conductances."""
         power, scale, conductance = [], [], []
         for idx, neighbors, data_idxs, ports in self._stationary_balances:
             values = self.run_cond.data[data_idxs]
             flows = values * (net_temp[neighbors] - net_temp[idx])
             q = self.heat_src[idx] + flows.sum()
-            magnitude = abs(self.heat_src[idx]) + abs(flows).sum()
-            total = values.sum()
+            if not power_only:
+                magnitude = abs(self.heat_src[idx]) + abs(flows).sum()
+                total = values.sum()
             for io, k, solve_idx in ports:
                 weights = io.L_film_margs[:, k]
                 flows = weights * (lp_solve_temp[solve_idx] - net_temp[idx])
                 q += flows.sum()
-                magnitude += abs(flows).sum()
-                total += weights.sum()
+                if not power_only:
+                    magnitude += abs(flows).sum()
+                    total += weights.sum()
             power.append(q)
-            scale.append(magnitude)
-            conductance.append(total)
+            if not power_only:
+                scale.append(magnitude)
+                conductance.append(total)
+        if power_only:
+            return array(power)
         return array(power), array(scale), array(conductance)
 
     def _update_lp_link_temperatures(self, net_temp, lp_solve_temp):
@@ -942,16 +950,7 @@ class Network:
 
         return run_cond, clean_run_cond
 
-    def _set_time_dependent_properties(
-        self, time, net_temp, lp_solve_temp, fe_solve_temp, mor_solve_temp
-    ):
-        """sets time changing properties of the node net during simulation time"""
-        cond_data = self.run_cond.data
-        clean_cond_data = self.clean_run_cond.data
-        condy = self.condy
-        vol_capy = self._vol_capy
-
-        # Needs to be called before the time dependent functions
+    def _update_boundary_temperatures(self, time, net_temp):
         for input_set_method in self.input_set_methods:
             input_set_method(time)
 
@@ -959,6 +958,18 @@ class Network:
         # link and source functions that depend on them.
         for temp_func, idxs in self._bound_temp_func_idxs.items():
             net_temp[idxs] = temp_func()
+
+    def _set_time_dependent_properties(
+        self, time, net_temp, lp_solve_temp, fe_solve_temp, mor_solve_temp,
+        *, assemble_state_matrices=True,
+    ):
+        """Update properties for a complete state or a stationary trial."""
+        cond_data = self.run_cond.data
+        clean_cond_data = self.clean_run_cond.data
+        condy = self.condy
+        vol_capy = self._vol_capy
+        if assemble_state_matrices:
+            self._update_boundary_temperatures(time, net_temp)
 
         # Set time dependent material properties
         for matl, idx in self._all_temp_dependent_matl_idxs.items():
@@ -1012,16 +1023,25 @@ class Network:
             body_temps = fe_solve_temp[solve_idx]
             ffe_io.update_material_properties(body_temps)
 
-        # Update IO-system of parts in case of changing film coefficient and body material
+        # The algebraic balance uses the distributed LP columns directly.
         for lp_io in self._var_lp_ios:
-            lp_io.update_state_matrix()
+            lp_io.update_film_margins()
 
+        if assemble_state_matrices:
+            self._assemble_part_state_matrices()
+
+    def _assemble_part_state_matrices(self):
+        """Finish the part updates after the network temperatures are known."""
+        cond_data = self.run_cond.data
+        clean_cond_data = self.clean_run_cond.data
         changed_lp_ios = set()
         for link in self._lp_lp_links:
             if link.update(float(clean_cond_data[link.data_idx])):
                 changed_lp_ios.update((link.io0, link.io1))
-        for io in changed_lp_ios:
-            io.update_state_matrix()
+        for io in self._var_lp_ios:
+            io.assemble_state_matrix()
+        for io in changed_lp_ios.difference(self._var_lp_ios):
+            io.assemble_state_matrix()
 
         for lp_io, fwd_idxs, bwd_idxs in zip(
             self._var_lp_ios,

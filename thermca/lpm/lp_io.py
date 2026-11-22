@@ -80,11 +80,12 @@ class LPIO:
         self.A_body.data = A_body.data
 
     def update_state_matrix(self):
-        """Update state matrix for changed films or body properties
+        """Update film-margin conductances and the state matrix."""
+        self.update_film_margins()
+        return self.assemble_state_matrix()
 
-        Returns summed conductance's of film coefficients and margins of
-        each surface
-        """
+    def update_film_margins(self):
+        """Update the film-margin columns used in the stationary heat balance."""
         # Keep unchanged joint columns. Preserve the dense layout and the
         # original arithmetic/reduction order so solver step selection is stable.
         L_film_margs = self.L_film_margs
@@ -103,6 +104,10 @@ class LPIO:
                 self._marg_films[i] = film
                 self.film_marg_versions[i] += 1
         self._marg_material_changed = False
+
+    def assemble_state_matrix(self):
+        """Assemble the state matrix and column sums from current conductances."""
+        L_film_margs = self.L_film_margs
         self.L_film_margs_sum = L_film_margs.sum(axis=0)
         A_film_margs_diag = self.M_inv.data * L_film_margs.sum(axis=1)
         self.A.data = self.A_body.data.copy()

@@ -1,11 +1,12 @@
 """Solver for transient solution"""
 
+from itertools import product
 from time import perf_counter as time_now
 
 # fmt: off
 from numpy import (
     array, arange, vstack, hstack, full, sum as asum, nonzero, isclose, add, dtype,
-    float64, isfinite, maximum
+    float64, isfinite, finfo, minimum, nextafter, inf, signbit, where
 )
 # fmt: on
 from scipy.sparse import csr_matrix, diags
@@ -41,6 +42,78 @@ def cond_to_differential_equation_representation(
         for data_i in range(calc_cond_indptr[row_i], calc_cond_indptr[row_i + 1]):
             sum_cond += calc_cond_data[data_i]
         calc_cond_data[calc_cond_diag_data_idxs[row_i]] = -sum_cond
+
+
+def _power_tolerance(scale, temperatures, conductance, sources):
+    # A few temperature ulps can dominate nearly isothermal, unloaded ports.
+    # Cap this allowance at 1 pW and, for loaded nodes, at a fraction of the load.
+    roundoff = (4 * finfo(float64).eps * abs(temperatures)) * abs(conductance)
+    cap = where(sources != 0., minimum(1e-12, 1e-11 * abs(sources)), 1e-12)
+    return 1e-11 * scale + minimum(roundoff, cap)
+
+
+def _solve_stationary_balance(balance, initial, neighbor_seeds, sources):
+    """Solve for stationary temperatures and leave the network at the accepted state."""
+    def seeds():
+        yield initial
+        for candidate in product(*neighbor_seeds()):
+            if any(candidate != initial):
+                yield array(candidate)
+
+    last_error = None
+    precision_limited = False
+    for seed in seeds():
+        try:
+            _, reference, initial_conductance = balance(seed)
+        except (ValueError, FloatingPointError, OverflowError) as exc:
+            last_error = exc
+            continue
+        if not all(isfinite(reference)) or not all(isfinite(initial_conductance)):
+            continue
+        zero = reference == 0.
+        reference[zero] = abs(initial_conductance[zero])
+        reference[reference == 0.] = 1.
+
+        def residual(temperatures):
+            return balance(temperatures, power_only=True) / reference
+
+        domain_failure = False
+        for offset in (0., 1., -1., 10., -10., 100., -100., 1000., -1000.):
+            try:
+                solution = root(residual, seed + offset, options={'xtol': 1e-10})
+                t = solution.x
+                error, scale, conductance = balance(t)
+                if not all(isfinite(t) & isfinite(error) & isfinite(scale) & isfinite(conductance)):
+                    domain_failure = True
+                    continue
+                tolerance = _power_tolerance(scale, t, conductance, sources())
+                balanced = abs(error) <= tolerance
+                # An isolated source must vanish or bracket zero within one
+                # representable temperature step, with only a small residual.
+                isolated = (conductance == 0.) & (error != 0.)
+                balanced[isolated] = False
+                for i in nonzero(isolated & (abs(error) <= 1e-11 * reference))[0]:
+                    for direction in (-inf, inf):
+                        probe = t.copy()
+                        probe[i] = nextafter(t[i], direction)
+                        other = balance(probe, power_only=True)[i]
+                        if isfinite(other) and (other == 0. or signbit(other) != signbit(error[i])):
+                            balanced[i] = True
+                            break
+                if all(balanced):
+                    if isolated.any():
+                        balance(t)
+                    return
+                precision_limited |= bool(((~balanced) & (conductance != 0.) &
+                    (abs(error) <= 4 * finfo(float64).eps * abs(t) * abs(conductance))).any())
+            except (ValueError, FloatingPointError, OverflowError) as exc:
+                last_error = exc
+                domain_failure = True
+        if not domain_failure:
+            break
+    reason = ' at floating-point temperature precision' if precision_limited else ''
+    raise RuntimeError('Nonlinear stationary temperatures did not converge to a physical heat balance'
+                       + reason + '.') from last_error
 
 
 def transient_solution(
@@ -201,36 +274,32 @@ def transient_solution(
             net_temp[mor_io.surf_net_idxs] = mean_surf_temps
 
         if net._nonlinear_stationary:
-            def balance(temperatures):
+            def balance(temperatures, *, power_only=False):
                 net_temp[stationary_elem_idxs] = temperatures
-                set_time_dep_prps(time, net_temp, lp_solve_temp, fe_solve_temp, mor_solve_temp)
-                return net._stationary_heat_balance(net_temp, lp_solve_temp)
+                set_time_dep_prps(
+                    time, net_temp, lp_solve_temp, fe_solve_temp, mor_solve_temp,
+                    assemble_state_matrices=False,
+                )
+                return net._stationary_heat_balance(
+                    net_temp, lp_solve_temp, power_only=power_only
+                )
 
             # Fix a separate power scale for each equation during this solve.
             # Scaling all physical powers must not change convergence decisions.
+            net._update_boundary_temperatures(time, net_temp)
             initial = net.init_temp[stationary_elem_idxs]
-            _, reference, initial_conductance = balance(initial)
-            zero_scale = reference == 0.
-            reference[zero_scale] = abs(initial_conductance[zero_scale])  # A 1 K reference difference.
-            reference[reference == 0.] = 1.  # An isolated, unheated node is already balanced.
+            for i, neighbors in enumerate(net._stationary_neighbors):
+                if neighbors.size:
+                    initial[i] = net_temp[neighbors].mean()
 
-            def residual(temperatures):
-                return balance(temperatures)[0] / reference
+            def neighbor_seeds():
+                return [tuple(dict.fromkeys(net_temp[neighbors])) if neighbors.size else (initial[i],)
+                        for i, neighbors in enumerate(net._stationary_neighbors)]
 
-            # Use a power residual: a zero conductance never hides a heat source.
-            # Deterministic restarts escape a flat Jacobian at an initially closed
-            # joint. Every candidate must pass the actual heat-balance check.
-            for offset in (0., 1., -1., 10., -10., 100., -100., 1000., -1000.):
-                solution = root(residual, initial + offset, options={'xtol': 1e-10})
-                error, scale, conductance = balance(solution.x)
-                unbalanced_isolated = any((conductance == 0.) & (error != 0.))
-                if not unbalanced_isolated and all(isfinite(solution.x)) and all(isfinite(error)) and all(
-                        abs(error) <= 1e-11 * maximum(reference, scale)):
-                    break
-            else:
-                raise RuntimeError('Nonlinear stationary temperatures did not converge '
-                                   'to a physical heat balance: ' + str(solution.message))
-            # balance(solution.x) leaves coefficients at this accepted state.
+            _solve_stationary_balance(balance, initial, neighbor_seeds,
+                                      lambda: heat_src[stationary_elem_idxs])
+            # Complete the matrices using the coefficients from the accepted balance.
+            net._assemble_part_state_matrices()
         else:
             set_time_dep_prps(time, net_temp, lp_solve_temp, fe_solve_temp, mor_solve_temp)
             if stationary_elem_idxs.size:
@@ -240,6 +309,14 @@ def transient_solution(
                     raise RuntimeError('Stationary node has nonzero heat input and zero conductance.')
                 connected = ~disconnected
                 net_temp[stationary_elem_idxs[connected]] += power[connected] / conductance[connected]
+                temperatures = net_temp[stationary_elem_idxs]
+                sources = heat_src[stationary_elem_idxs]
+                uncertainty = (4 * finfo(float64).eps * abs(temperatures)) * abs(conductance)
+                if any(uncertainty > _power_tolerance(0., temperatures, conductance, sources)):
+                    error, scale, conductance = net._stationary_heat_balance(net_temp, lp_solve_temp)
+                    if any(abs(error) > _power_tolerance(scale, temperatures, conductance, sources)):
+                        raise RuntimeError('Stationary heat balance cannot be resolved at '
+                                           'floating-point temperature precision.')
         net._update_lp_link_temperatures(net_temp, lp_solve_temp)
         # FE inputs must see the newly solved stationary-node temperatures.
         net._update_fe_link_temperatures(net_temp, lp_solve_temp)
