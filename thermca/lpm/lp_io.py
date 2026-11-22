@@ -1,7 +1,6 @@
 from scipy.sparse import diags
-from numpy import ndarray, zeros, add, int64
+from numpy import ndarray, zeros, add, int64, diff, repeat
 
-from thermca._utils.sparse import sparse_dot
 from thermca.lpm.lp_system import LPSystem
 
 
@@ -76,8 +75,7 @@ class LPIO:
         self.material_version += 1
         self.M_inv.data = 1.0 / lp_sys.M_diag
         # self.B = sparse_diag_dot_dense(self.M_inv.data, fe_sys.Qs)
-        A_body = sparse_dot(self.M_inv, lp_sys.L[: lp_sys.dof])
-        self.A_body.data = A_body.data
+        self.A_body.data[:] = _scaled_body_data(self.M_inv.data, lp_sys.L[: lp_sys.dof])
 
     def update_state_matrix(self):
         """Update film-margin conductances and the state matrix."""
@@ -138,6 +136,11 @@ def film_marg_series(lp_sys, films, film_idxs):
     return L_film_margs
 
 
+def _scaled_body_data(inv_capy, conductance):
+    """Scale CSR rows and keep the stored diagonal for adding film terms."""
+    return conductance.data * repeat(inv_capy, diff(conductance.indptr))
+
+
 def to_state_space(M_diag, L_body, L_film_margs):
     """Creates a state space representation
 
@@ -156,7 +159,9 @@ def to_state_space(M_diag, L_body, L_film_margs):
     """
     M_inv = diags(1.0 / M_diag, format='csr')
 
-    A_body = sparse_dot(M_inv, L_body)  # A_body = M_inv @ L_body
+    # A_body = M_inv @ L_body
+    A_body = L_body.copy()
+    A_body.data = _scaled_body_data(M_inv.data, L_body)
     if len(L_film_margs) > 0:
         A_film_margs = [M_inv @ diags(L, format='csr') for L in L_film_margs.T]
     else:

@@ -4,6 +4,7 @@ import math
 from math import tau
 
 import pytest
+from numpy.testing import assert_allclose
 # fmt: off
 from numpy import (
     array, sin, cos, pi, zeros, exp, set_printoptions, max as amax, abs as aabs,
@@ -24,6 +25,27 @@ from thermca.lpm.lp_part import LPPart
 from thermca.pointnodes import BoundNode, StatNode
 from thermca.links import FilmLink
 import thermca.lib.lp_parts
+
+
+@pytest.mark.parametrize('temp_dependent', [False, True])
+def test_single_lp_node_with_constant_film(temp_dependent):
+    with Asm() as asm:
+        cube = Cube(width=1., hgt=1., depth=1.)
+        face = cube.face
+        Surf(name='outer', faces=[face.left, face.right, face.btm, face.top,
+                                  face.back, face.front])
+    with Model() as model:
+        part = LPPart(asm, matl=Solid(condy=2., dens=2., spec_heat=12.),
+                      init_temp=10., temp_dependent=temp_dependent)
+        FilmLink(part.surf.outer, BoundNode(temp=20.), film=4.)
+
+    result = Network(model).sim((0., 10.), method='LSODA', rel_tol=1e-9,
+                                abs_tol=1e-11, progress_bar=False)
+
+    # Each face has a 4 W/K film in series with a 4 W/K body margin.
+    # Six faces give 12 W/K in parallel and the body has a capacity of 24 J/K.
+    expected = 20. - 10. * exp(-result.time() / 2.)
+    assert_allclose(result[part].temp(), expected, rtol=0., atol=1e-7)
 
 
 def make_lp_cyl(lgth_div, rad_div, mode, lgth=2.0, inner=0.5, outer=1.5):

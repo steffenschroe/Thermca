@@ -49,9 +49,8 @@ class LPSystem:
             dof,
             vol_sum,
         ) = assemble(asm)
-        if dof < 2:
-            # Some calculations fail e.g. test_stationary_solution_with_orthotropic_material
-            raise Exception("Assembly must have at least 2 sub-volumes!")
+        if dof < 1:
+            raise ValueError("Assembly must have at least one sub-volume.")
 
         self.asm = asm
         self.init_temp = init_temp
