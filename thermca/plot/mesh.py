@@ -1,4 +1,5 @@
 from __future__ import annotations
+from itertools import cycle
 from typing import TYPE_CHECKING, Optional
 
 import pyvista as pv
@@ -24,7 +25,7 @@ def mesh(
     """Plot mesh
 
     Args:
-        mesh: Mesh containing body tetrahedron and surface triangles
+        mesh: Mesh containing tetrahedron volumes and triangle surfaces
         hide: Tuple containing objects to hide: VTX_IDX for vertex
             indices, BODY_VTX_IDX for inner body vertex indices,
             NAME for cell block names, AXES for coordinate axes
@@ -38,6 +39,8 @@ def mesh(
     from thermca.mesh import block_center_point
 
     clr_theme = color_themes[color_theme]
+    block_colors = cycle(pp.tab10_colors if color_theme == DEFAULT else pp.dark_tab10_colors)
+    single_volume = mesh.block_types.count('tetra') == 1
     if plotter is None:
         plotter = pv.Plotter()
     plotter.set_background(clr_theme['bg'])
@@ -46,42 +49,34 @@ def mesh(
     # scene = figure.scene
     font_size, small_line, thick_line = pp._adjust_drawings_to_screen_dpi(dpi)
     pp._set_initial_view(plotter, draw2d=False)
-    tetra_idx = 0
-    triangle_idx = 0
     for cell_type, cells, name in zip(mesh.block_types, mesh.cell_blocks, mesh.block_names):
         if cell_type == 'tetra':
-            pp.tetra_mesh(
-                mesh.points,
-                cells,
-                sfc_color=None,
-                edge_color=clr_theme['body_edges'],
-                line_width=small_line,
-                opacity=1.,
-                plotter=plotter,
-            )
-            if NAME not in hide:
-                lctn = block_center_point(mesh.points, cells)
-                pp.labels([lctn], [name], clr_theme['body_text'], shape_color=text_bg_color, font_size=font_size, plotter=plotter)
-            tetra_idx += 1
+            draw_block = pp.tetra_mesh
+            line_width = small_line
         elif cell_type == 'triangle':
-            if color_theme == 'default':
-                color = pp.tab10_colors[triangle_idx % len(pp.tab10_colors)]
-            elif color_theme == 'bright':
-                color = pp.dark_tab10_colors[triangle_idx % len(pp.dark_tab10_colors)]
-            sfc_color = None if wireframe_sfcs else color
-            pp.triangle_mesh(
-                mesh.points,
-                cells,
-                sfc_color=sfc_color,
-                edge_color=color,
-                line_width=small_line,
-                opacity=1.,
-                plotter=plotter,
-            )
-            if NAME not in hide:
-                lctn = block_center_point(mesh.points, cells)
-                pp.labels([lctn], [name], color, shape_color=text_bg_color, font_size=font_size, plotter=plotter)
-            triangle_idx += 1
+            draw_block = pp.triangle_mesh
+            line_width = thick_line
+        else:
+            continue
+
+        if cell_type == 'tetra' and single_volume:
+            edge_color = clr_theme['body_edges']
+            label_color = clr_theme['body_text']
+        else:
+            edge_color = label_color = next(block_colors)
+        sfc_color = edge_color if cell_type == 'triangle' and not wireframe_sfcs else None
+        draw_block(
+            mesh.points,
+            cells,
+            sfc_color=sfc_color,
+            edge_color=edge_color,
+            line_width=line_width,
+            opacity=1.,
+            plotter=plotter,
+        )
+        if NAME not in hide:
+            lctn = block_center_point(mesh.points, cells)
+            pp.labels([lctn], [name], label_color, shape_color=text_bg_color, font_size=font_size, plotter=plotter)
     if POINT_IDX not in hide:
         if BODY_POINT_IDX not in hide:
             point_idxs = {point for cells in mesh.cell_blocks
