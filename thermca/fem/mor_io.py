@@ -59,6 +59,7 @@ class MORIO:
         self.film_surf_idxs = film_surf_idxs
         self.surf_net_idxs = surf_net_idxs
         self.link_elem_net_idxs = link_elem_net_idxs
+        self.link_temps = zeros(len(link_elem_net_idxs))
         self.link_self_net_idxs = link_self_net_idxs
         self.mor_dof = mor_dof
 

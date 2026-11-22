@@ -1,5 +1,5 @@
 from scipy.sparse import diags
-from numpy import ndarray, zeros, add
+from numpy import ndarray, zeros, add, int64
 
 from thermca._utils.sparse import sparse_dot
 from thermca.lpm.lp_system import LPSystem
@@ -35,6 +35,18 @@ class LPIO:
         self.link_elem_net_idxs = link_elem_net_idxs
         self.link_self_net_idxs = link_self_net_idxs
         self.L_film_margs = film_marg_series(lp_sys, films, film_surf_idxs)
+        self.external_film_idxs = zeros(len(films), dtype=bool)
+        self.link_temps = None  # Allocated only for parts coupled to another LP.
+        self.material_version = 0
+        self._marg_films = films.copy()
+        # Consumers can detect changes even across several LP matrix updates.
+        self.film_marg_versions = zeros(len(films), dtype=int64)
+        self._marg_material_changed = False
+        self._marg_surfaces = tuple(
+            (lp_sys.surf_face_areas[fi], lp_sys.surf_to_marg_data_idxs[fi],
+             lp_sys.marg_dof_idxs[fi])
+            for fi in film_surf_idxs
+        )
         self.L_film_margs_sum = self.L_film_margs.sum(axis=0)
         A_body, A_film_margs, M_inv = to_state_space(
             lp_sys.M_diag, lp_sys.L[: lp_sys.dof], self.L_film_margs
@@ -60,6 +72,8 @@ class LPIO:
         """Update temperature dependent material properties"""
         lp_sys = self.lp_sys
         lp_sys.update_material_properties(body_temps)
+        self._marg_material_changed = True
+        self.material_version += 1
         self.M_inv.data = 1.0 / lp_sys.M_diag
         # self.B = sparse_diag_dot_dense(self.M_inv.data, fe_sys.Qs)
         A_body = sparse_dot(self.M_inv, lp_sys.L[: lp_sys.dof])
@@ -71,8 +85,24 @@ class LPIO:
         Returns summed conductance's of film coefficients and margins of
         each surface
         """
-        L_film_margs = film_marg_series(self.lp_sys, self.films, self.film_surf_idxs)
-        self.L_film_margs = L_film_margs
+        # Keep unchanged joint columns. Preserve the dense layout and the
+        # original arithmetic/reduction order so solver step selection is stable.
+        L_film_margs = self.L_film_margs
+        for i, (film, (face_areas, smxdxs, marg_idxs)) in enumerate(
+            zip(self.films, self._marg_surfaces)
+        ):
+            if self.external_film_idxs[i]:
+                continue
+            if self._marg_material_changed or film != self._marg_films[i]:
+                column = L_film_margs[:, i]
+                column.fill(0.)
+                film_conds = face_areas * film
+                marg_conds = -self.lp_sys.L.data[smxdxs]
+                add.at(column, marg_idxs,
+                       film_conds * marg_conds / (film_conds + marg_conds))
+                self._marg_films[i] = film
+                self.film_marg_versions[i] += 1
+        self._marg_material_changed = False
         self.L_film_margs_sum = L_film_margs.sum(axis=0)
         A_film_margs_diag = self.M_inv.data * L_film_margs.sum(axis=1)
         self.A.data = self.A_body.data.copy()

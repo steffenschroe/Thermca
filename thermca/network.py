@@ -1,13 +1,14 @@
 """Solves the model"""
 
 from collections import defaultdict, namedtuple
+from dataclasses import dataclass
 from itertools import chain
 import threading
 import warnings
 from typing import Union, Tuple, List
 from functools import wraps
 
-from numpy import zeros, ones, mean, array, int64, float64, hstack, arange, unique
+from numpy import zeros, ones, mean, array, int64, float64, hstack, arange, unique, ndarray, add, isfinite
 from scipy import sparse
 
 from thermca.pointnodes import Node, StatNode, MatlNode, BoundNode
@@ -29,6 +30,55 @@ from thermca._utils.sparse import to_csr_data_idxs, dense_data_from_dok
 import thermca.plot.result as plot
 
 PartSurf = FEPartSurf | LPPartSurf
+
+
+@dataclass(slots=True)
+class _FELPLink:
+    """Prepared FE input coupled to LP film-margin conductances."""
+    fe_io: FFEIO | MORIO
+    lp_io: LPIO
+    fe_link_idx: int
+    lp_link_idx: int
+    lp_solve_idx: int
+    L_film_margs: ndarray
+    surf_area: float
+    conductance: float
+    version: int = 0
+
+
+@dataclass(slots=True)
+class _LPLPLink:
+    """Two distributed margins connected through one physical joint."""
+    io0: LPIO
+    io1: LPIO
+    idx0: int
+    idx1: int
+    solve0: int
+    solve1: int
+    joint_conductance: float
+    data_idx: object = None
+    reverse_idx: object = None
+    state: object = None
+
+    def update(self, joint_conductance):
+        state = (self.io0.material_version, self.io1.material_version, joint_conductance)
+        if state == self.state:
+            return False
+        margins = []
+        for io, idx in ((self.io0, self.idx0), (self.io1, self.idx1)):
+            _, data_idxs, node_idxs = io._marg_surfaces[idx]
+            margin = zeros(io.lp_sys.dof)
+            add.at(margin, node_idxs, -io.lp_sys.L.data[data_idxs])
+            margins.append(margin)
+        totals = [margin.sum() for margin in margins]
+        conductance = (1. / (1. / joint_conductance + 1. / totals[0] + 1. / totals[1])
+                       if joint_conductance != 0. and all(t != 0. for t in totals) else 0.)
+        for io, idx, margin, total in zip((self.io0, self.io1), (self.idx0, self.idx1), margins, totals):
+            io.L_film_margs[:, idx] = margin * (conductance / total) if total != 0. else 0.
+            io.film_marg_versions[idx] += 1
+        self.state = state
+        return True
+
 
 _SfcSfcDocks = namedtuple('_SfcSfcDocks', ['body0', 'surf0', 'surf1', 'body1'])
 
@@ -165,7 +215,8 @@ class Network:
         self._lp_parts = lp_parts
         lp_syss = [
             LPSystem(
-                part.asm, part.init_temp, part.matl, part.name, part.temp_dependent
+                part.asm, part.init_temp, part.matl,
+                temp_dependent=part.temp_dependent, name=part.name
             )
             for part in lp_parts
         ]
@@ -215,6 +266,12 @@ class Network:
         for ord_node_cls in (Node, BoundNode, StatNode):
             for node_elem in self._node_elems[ord_node_cls]:
                 self.capy[self.elem_idx[node_elem]] = node_elem.capy
+
+        free_capacities = self.capy[:self._free_temp_lgth]
+        capacity_arrays = [free_capacities] + [system.M_diag for system in fe_syss + lp_syss]
+        if not any(((values > 0.) & isfinite(values)).any() for values in capacity_arrays):
+            raise ValueError('Networks without thermal capacities are not supported; '
+                             'at least one free node or part must have a positive finite capacity.')
 
         run_cond_idxs0 = []
         run_cond_idxs1 = []
@@ -316,14 +373,9 @@ class Network:
         # Links of LPPart to LPPart have a three-part series conductance of
         # margin, cond. or film and margin. This needs special handling.
         lp_to_lp_link_elems: list[tuple] = []  # Pairs of two connected LPParts
-        lp_to_lp_surf_idxs: list[tuple] = []  # Pairs of part surface indices
         lp_to_lp_link_idxs_idxs: list[tuple] = (
             []
         )  # Pairs of indices into part surface index array
-        # Same as above but for run-time changing links
-        self.run_lp_to_lp_link_elems: list[tuple] = []
-        self.run_lp_to_lp_surf_idxs: list[tuple] = []
-        self.run_lp_to_lp_link_idxs_idxs: list[tuple] = []
         # Because film coefficients get included in parts,
         # parts have to change if films during simulation
         var_film_parts = set()
@@ -355,21 +407,12 @@ class Network:
                     var_film_parts.add(part1)
             if isinstance(elem0, LPPartSurf) and isinstance(elem1, LPPartSurf):
                 lp_to_lp_link_elems.append((part0, part1))
-                lp_to_lp_surf_idxs.append((elem0._idx(), elem1._idx()))
                 lp_to_lp_link_idxs_idxs.append(
                     (
                         len(linked_part_surf_idxs[part0]) - 1,
                         len(linked_part_surf_idxs[part1]) - 1,
                     )
                 )
-                if (
-                    film_is_func
-                    or elem0.part.temp_dependent
-                    or elem1.part.temp_dependent
-                ):
-                    self.run_lp_to_lp_link_elems.append(lp_to_lp_link_elems[-1])
-                    self.run_lp_to_lp_surf_idxs.append(lp_to_lp_surf_idxs[-1])
-                    self.run_lp_to_lp_link_idxs_idxs.append(lp_to_lp_link_idxs_idxs[-1])
             if film_is_func:
                 matl = link.matl
                 film_link_func_idxs[0][film].extend(idxs0)
@@ -526,29 +569,23 @@ class Network:
             )
             self._lp_ios.append(lp_io)
 
-        # Two linked LPIOs -> film is series connection of film and margin of linked part
-        for link_elem, surf_idx, idx_idx in zip(
-            lp_to_lp_link_elems,
-            lp_to_lp_surf_idxs,
-            lp_to_lp_link_idxs_idxs,
-        ):
-            lp_io0 = self._lp_ios[self._lp_parts.index(link_elem[0])]
-            lp_io1 = self._lp_ios[self._lp_parts.index(link_elem[1])]
-
-            film0 = (
-                lp_io1.L_film_margs_sum[idx_idx[1]]
-                / lp_io0.lp_sys.surf_areas[surf_idx[0]]
-            )
-            lp_io0.films[idx_idx[0]] = film0
-
-            film1 = (
-                lp_io0.L_film_margs_sum[idx_idx[0]]
-                / lp_io1.lp_sys.surf_areas[surf_idx[1]]
-            )
-            lp_io1.films[idx_idx[1]] = film1
-
-            lp_io0.update_state_matrix()
-            lp_io1.update_state_matrix()
+        # LP-to-LP interfaces use one shared series conductance. The weights
+        # distribute it over both margins and define their input temperatures.
+        self._lp_lp_links = []
+        self._lp_lp_input_ios = set()
+        for parts, idxs in zip(lp_to_lp_link_elems, lp_to_lp_link_idxs_idxs):
+            i0, i1 = (self._lp_parts.index(part) for part in parts)
+            io0, io1 = self._lp_ios[i0], self._lp_ios[i1]
+            k0, k1 = idxs
+            joint = float(self.cond[io0.link_self_net_idxs[k0], io1.link_self_net_idxs[k1]])
+            link = _LPLPLink(io0, io1, k0, k1, i0, i1, joint)
+            io0.external_film_idxs[k0] = io1.external_film_idxs[k1] = True
+            link.update(joint)
+            self._lp_lp_links.append(link)
+            self._lp_lp_input_ios.update((io0, io1))
+        for io in self._lp_lp_input_ios:
+            io.link_temps = zeros(len(io.films))
+            io.update_state_matrix()
 
         self.clean_cond = self.cond.copy()  # Without leak of LPParts
         # LPPart margins leak into conductance matrix:
@@ -684,6 +721,157 @@ class Network:
                         )
                     )
         self._var_ffe_ios = set(self._var_film_ffe_io + self._var_body_ffe_ios)
+        self._prepare_fe_lp_coupling()
+
+    def _prepare_fe_lp_coupling(self):
+        """Cache interface topology and constant series-conductance weights."""
+        variable_pairs = set()
+        for link in self._link_elems[FilmLink] + self._link_elems[CondLink]:
+            value = link.film if isinstance(link, FilmLink) else link.cond
+            if callable(value):
+                a, b = self.link_idx_pairs(link)
+                variable_pairs.update(zip(a, b))
+                variable_pairs.update(zip(b, a))
+        self._fe_input_ios = tuple(self._ffe_ios + self._mor_ios)
+        self._fe_lp_links = []
+        self._var_fe_lp_links = []
+        # One full-layout snapshot per LP system; preserve strided reductions.
+        constant_margins = {}
+        film_indices = list(zip(self._var_film_ffe_io, self._var_ffe_run_cond_idxs))
+        film_indices += list(zip(self._var_film_mor_ios, self._var_mor_run_cond_idxs))
+        coupled_inputs = {io: set() for io in self._fe_input_ios}
+        for fe_io in self._fe_input_ios:
+            for j, (self_idx, other_idx) in enumerate(zip(
+                fe_io.link_self_net_idxs, fe_io.link_elem_net_idxs
+            )):
+                for lp_index, lp_io in enumerate(self._lp_ios):
+                    matches = ((lp_io.link_self_net_idxs == other_idx)
+                               & (lp_io.link_elem_net_idxs == self_idx)).nonzero()[0]
+                    for k in matches:
+                        variable = (lp_io in self._var_body_lp_ios
+                                   or (self_idx, other_idx) in variable_pairs)
+                        # Preserve the full strided column: compacting it changes
+                        # floating-point reduction order and LSODA step selection.
+                        if variable:
+                            weights = lp_io.L_film_margs[:, k]
+                        else:
+                            if lp_io not in constant_margins:
+                                constant_margins[lp_io] = lp_io.L_film_margs.copy()
+                            weights = constant_margins[lp_io][:, k]
+                        area = fe_io.fe_sys.surf_areas[fe_io.film_surf_idxs[j]]
+                        conductance = weights.sum()
+                        coupled_inputs[fe_io].add(j)
+                        fe_io.films[j] = conductance / area
+                        link = _FELPLink(fe_io, lp_io, j, k, lp_index,
+                                         weights, area, conductance,
+                                         int(lp_io.film_marg_versions[k]))
+                        if variable or conductance != 0.:
+                            self._fe_lp_links.append(link)
+                        if variable:
+                            self._var_fe_lp_links.append(link)
+                        # A changing LP material/joint also makes the FE matrix variable.
+                        if variable:
+                            if fe_io in self._ffe_ios:
+                                self._var_ffe_ios.add(fe_io)
+                            elif fe_io not in self._var_film_mor_ios:
+                                self._var_film_mor_ios.append(fe_io)
+
+        # Normal film updates own only non-LP inputs. LP inputs are initialized
+        # with effective conductances and updated only when their source changes.
+        self._fe_film_updates = []
+        for io, data_idxs in film_indices:
+            positions = array([j for j in range(len(io.films))
+                               if j not in coupled_inputs[io]], dtype=int64)
+            if positions.size:
+                areas = io.fe_sys.surf_areas[io.film_surf_idxs[positions]]
+                self._fe_film_updates.append((io, positions, data_idxs[positions], areas))
+        for io, positions in coupled_inputs.items():
+            if positions:
+                io.update_state_matrix()
+
+        self._lp_film_updates = tuple(
+            (io, idxs, io.lp_sys.surf_areas[io.film_surf_idxs])
+            for io, idxs in zip(self._var_film_lp_ios, self._var_lp_run_cond_film_idxs))
+        self._lp_material_updates = tuple((io, self._lp_ios.index(io)) for io in self._var_body_lp_ios)
+        self._fe_material_updates = tuple((io, self._ffe_ios.index(io)) for io in self._var_body_ffe_ios)
+        for link in self._lp_lp_links:
+            pair = ([link.io0.link_self_net_idxs[link.idx0]], [link.io1.link_self_net_idxs[link.idx1]])
+            link.data_idx = int(to_csr_data_idxs(self.clean_run_cond, dense_idx=pair)[0])
+            link.reverse_idx = int(to_csr_data_idxs(self.run_cond, dense_idx=pair[::-1])[0])
+        stationary = set(self.stationary_elem_idxs)
+        self._nonlinear_stationary = any(
+            stationary.intersection(idxs0) or stationary.intersection(idxs1)
+            for data in self._film_link_func_data.values()
+            for _, _, idxs0, idxs1, _ in data.values()
+        ) or any(stationary.intersection(idxs.ravel())
+                 for idxs, _ in self._heat_srce_func_data.values())
+
+        # Prepare each algebraic heat balance. LP ports contribute their actual
+        # distributed power, rather than an area-mean temperature approximation.
+        self._stationary_balances = []
+        for node_idx in self.stationary_elem_idxs:
+            ports = []
+            lp_neighbors = set()
+            for solve_idx, io in enumerate(self._lp_ios):
+                for k in (io.link_elem_net_idxs == node_idx).nonzero()[0]:
+                    ports.append((io, k, solve_idx))
+                    lp_neighbors.add(io.link_self_net_idxs[k])
+            start, stop = self.run_cond.indptr[node_idx:node_idx+2]
+            data_idxs = array([i for i in range(start, stop)
+                               if self.run_cond.indices[i] != node_idx
+                               and self.run_cond.indices[i] not in lp_neighbors], dtype=int64)
+            self._stationary_balances.append(
+                (node_idx, self.run_cond.indices[data_idxs].copy(), data_idxs, tuple(ports)))
+
+    def _stationary_heat_balance(self, net_temp, lp_solve_temp):
+        """Return physical power residuals, power scales, and total conductances."""
+        power, scale, conductance = [], [], []
+        for idx, neighbors, data_idxs, ports in self._stationary_balances:
+            values = self.run_cond.data[data_idxs]
+            flows = values * (net_temp[neighbors] - net_temp[idx])
+            q = self.heat_src[idx] + flows.sum()
+            magnitude = abs(self.heat_src[idx]) + abs(flows).sum()
+            total = values.sum()
+            for io, k, solve_idx in ports:
+                weights = io.L_film_margs[:, k]
+                flows = weights * (lp_solve_temp[solve_idx] - net_temp[idx])
+                q += flows.sum()
+                magnitude += abs(flows).sum()
+                total += weights.sum()
+            power.append(q)
+            scale.append(magnitude)
+            conductance.append(total)
+        return array(power), array(scale), array(conductance)
+
+    def _update_lp_link_temperatures(self, net_temp, lp_solve_temp):
+        for io in self._lp_lp_input_ios:
+            io.link_temps[:] = net_temp[io.link_elem_net_idxs]
+        for link in self._lp_lp_links:
+            w0 = link.io0.L_film_margs[:, link.idx0]
+            w1 = link.io1.L_film_margs[:, link.idx1]
+            g0 = link.io0.L_film_margs_sum[link.idx0]
+            g1 = link.io1.L_film_margs_sum[link.idx1]
+            if g0 != 0. and g1 != 0.:
+                link.io0.link_temps[link.idx0] = w1 @ lp_solve_temp[link.solve1] / g1
+                link.io1.link_temps[link.idx1] = w0 @ lp_solve_temp[link.solve0] / g0
+
+    def _update_fe_lp_conductances(self):
+        """Transfer only LP columns changed since the previous FE update."""
+        for link in self._var_fe_lp_links:
+            version = link.lp_io.film_marg_versions[link.lp_link_idx]
+            if version != link.version:
+                link.conductance = link.L_film_margs.sum()
+                link.fe_io.films[link.fe_link_idx] = link.conductance / link.surf_area
+                link.version = int(version)
+
+    def _update_fe_link_temperatures(self, net_temp, lp_solve_temp):
+        """Fill FE inputs after all network temperatures have been updated."""
+        for fe_io in self._fe_input_ios:
+            fe_io.link_temps[:] = net_temp[fe_io.link_elem_net_idxs]
+        for link in self._fe_lp_links:
+            if link.conductance != 0.:
+                link.fe_io.link_temps[link.fe_link_idx] = (
+                    link.L_film_margs @ lp_solve_temp[link.lp_solve_idx] / link.conductance)
 
     def link_idx_pairs(self, link: Union[CondLink, FilmLink]):
         return self.elem_idx[link.elem0], self.elem_idx[link.elem1]
@@ -804,56 +992,29 @@ class Network:
         # This could be sped up if only changing film coefficients are considered
 
         # Update changing films of parts; get film from updated network conductance
-        for lp_io, run_cond_idxs in zip(
-            self._var_film_lp_ios, self._var_lp_run_cond_film_idxs
-        ):
-            dock_areas = lp_io.lp_sys.surf_areas[lp_io.film_surf_idxs]
+        for lp_io, run_cond_idxs, dock_areas in self._lp_film_updates:
             lp_io.films = clean_cond_data[run_cond_idxs] / dock_areas
-        for ffe_io, run_cond_idxs in zip(
-            self._var_film_ffe_io, self._var_ffe_run_cond_idxs
-        ):
-            dock_areas = ffe_io.fe_sys.surf_areas[ffe_io.film_surf_idxs]
-            ffe_io.films = clean_cond_data[run_cond_idxs] / dock_areas
-        for mor_io, run_cond_idxs in zip(
-            self._var_film_mor_ios, self._var_mor_run_cond_idxs
-        ):
-            dock_areas = mor_io.fe_sys.surf_areas[mor_io.film_surf_idxs]
-            mor_io.films = clean_cond_data[run_cond_idxs] / dock_areas
+        for io, positions, data_idxs, areas in self._fe_film_updates:
+            io.films[positions] = clean_cond_data[data_idxs] / areas
 
         # Update changing body material properties of parts
-        for lp_io in self._var_body_lp_ios:
-            body_temps = lp_solve_temp[self._lp_ios.index(lp_io)]
+        for lp_io, solve_idx in self._lp_material_updates:
+            body_temps = lp_solve_temp[solve_idx]
             lp_io.update_material_properties(body_temps)
-        for ffe_io in self._var_body_ffe_ios:
-            body_temps = fe_solve_temp[self._ffe_ios.index(ffe_io)]
+        for ffe_io, solve_idx in self._fe_material_updates:
+            body_temps = fe_solve_temp[solve_idx]
             ffe_io.update_material_properties(body_temps)
 
         # Update IO-system of parts in case of changing film coefficient and body material
         for lp_io in self._var_lp_ios:
             lp_io.update_state_matrix()
 
-        # Two linked LPIOs -> film is series connection of film and margin of the linked part
-        for link_elem, surf_idx, idx_idx in zip(
-            self.run_lp_to_lp_link_elems,
-            self.run_lp_to_lp_surf_idxs,
-            self.run_lp_to_lp_link_idxs_idxs,
-        ):
-            lp_io0 = self._lp_ios[self._lp_parts.index(link_elem[0])]
-            lp_io1 = self._lp_ios[self._lp_parts.index(link_elem[1])]
-
-            film0 = (
-                lp_io1.L_film_margs_sum[idx_idx[1]]
-                / lp_io0.lp_sys.surf_areas[surf_idx[0]]
-            )
-            lp_io0.films[idx_idx[0]] = film0
-            film1 = (
-                lp_io0.L_film_margs_sum[idx_idx[0]]
-                / lp_io1.lp_sys.surf_areas[surf_idx[1]]
-            )
-            lp_io1.films[idx_idx[1]] = film1
-
-            lp_io0.update_state_matrix()
-            lp_io1.update_state_matrix()
+        changed_lp_ios = set()
+        for link in self._lp_lp_links:
+            if link.update(float(clean_cond_data[link.data_idx])):
+                changed_lp_ios.update((link.io0, link.io1))
+        for io in changed_lp_ios:
+            io.update_state_matrix()
 
         for lp_io, fwd_idxs, bwd_idxs in zip(
             self._var_lp_ios,
@@ -864,6 +1025,12 @@ class Network:
             # proper conductance from the connected network node to margin nodes of the
             # LP parts.
             cond_data[fwd_idxs] = cond_data[bwd_idxs] = lp_io.L_film_margs_sum
+
+        for link in self._lp_lp_links:
+            cond_data[link.data_idx] = link.io0.L_film_margs_sum[link.idx0]
+            cond_data[link.reverse_idx] = link.io0.L_film_margs_sum[link.idx0]
+
+        self._update_fe_lp_conductances()
 
         for ffe_io in self._var_ffe_ios:
             ffe_io.update_state_matrix()

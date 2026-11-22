@@ -63,6 +63,7 @@ class _ResultCollector:
     io_temps: list[ndarray] = field(default_factory=list)
     lp_M_diagss: list[ndarray] = field(default_factory=list)
     lp_Lss: list[csr_matrix] = field(default_factory=list)
+    lp_link_heats: list[dict] = field(default_factory=list)
 
 
 class Result:
@@ -499,12 +500,7 @@ class LinkProcessing:
         Returns:
             Heat flow on given times
         """
-        temps0, temps1 = (
-            self.data.net_temps[:, self.idxs0],
-            self.data.net_temps[:, self.idxs1],
-        )
-        conds = self.data.net_conds.vix[:, self.idxs1, self.idxs0].todense().T
-        heat = ((temps0 - temps1) * conds).sum(axis=1)
+        heat = self.data.net_heats.vix[:, self.idxs0, self.idxs1].todense().T.sum(axis=1)
         if time is None:
             result = heat
         else:
@@ -702,6 +698,10 @@ class ResultData:
         heats, time_consts = cls._calc_heat_and_time_const(
             collector.net_conds, temps, capys
         )
+        for heat, lp_heats in zip(heats, collector.lp_link_heats):
+            for (src, dst), power in lp_heats.items():
+                heat[src, dst] = power
+                heat[dst, src] = -power
         shape = (time_slot_count, node_count, node_count)
         conds = cls._create_sparse_arrays_over_all_times(collector.net_conds, shape)
         heats = cls._create_sparse_arrays_over_all_times(heats, shape)

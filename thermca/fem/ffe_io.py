@@ -1,4 +1,4 @@
-from numpy import ndarray
+from numpy import ndarray, zeros
 from scipy.sparse import diags
 
 from thermca.fem.fe_system import FESystem
@@ -33,6 +33,7 @@ class FFEIO:
         self.film_surf_idxs = film_surf_idxs
         self.surf_net_idxs = surf_net_idxs
         self.link_elem_net_idxs = link_elem_net_idxs
+        self.link_temps = zeros(len(link_elem_net_idxs))
         self.link_self_net_idxs = link_self_net_idxs
 
         A_body, A_films, B, M_inv = to_state_space(

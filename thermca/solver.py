@@ -5,12 +5,12 @@ from time import perf_counter as time_now
 # fmt: off
 from numpy import (
     array, arange, vstack, hstack, full, sum as asum, nonzero, isclose, add, dtype,
-    float64
+    float64, isfinite, maximum
 )
 # fmt: on
 from scipy.sparse import csr_matrix, diags
 from scipy.integrate import RK23, RK45, LSODA
-from scipy.optimize import OptimizeResult
+from scipy.optimize import OptimizeResult, root
 import numba as nb
 from sparse import DOK
 
@@ -25,21 +25,6 @@ from thermca.resultdata import _ResultCollector
 
 class OdeResult(OptimizeResult):
     pass
-
-
-@nb.jit(nopython=True, cache=True, fastmath=True)
-def solve_stationary_nodes(
-    stationary_elem_idxs, temp, heat_src, cond_indptr, cond_indices, cond_data
-):
-    for i in stationary_elem_idxs:
-        sum_cond = 0.0
-        ap = heat_src[i]
-        for j in range(cond_indptr[i], cond_indptr[i + 1]):
-            sum_cond += cond_data[j]
-            ap += cond_data[j] * temp[cond_indices[j]]
-        if sum_cond == 0:  # Capacity without connection to other capacities
-            continue
-        temp[i] -= temp[i] - ap / sum_cond
 
 
 @nb.jit(nopython=True, cache=True, fastmath=True)
@@ -215,16 +200,49 @@ def transient_solution(
             )
             net_temp[mor_io.surf_net_idxs] = mean_surf_temps
 
-        # # Update time and temperature dependent properties in network
-        set_time_dep_prps(time, net_temp, lp_solve_temp, fe_solve_temp, mor_solve_temp)
-        solve_stationary_nodes(
-            stationary_elem_idxs,
-            net_temp,
-            heat_src,
-            run_cond_indptr,
-            run_cond_indices,
-            run_cond_data,
-        )
+        if net._nonlinear_stationary:
+            def balance(temperatures):
+                net_temp[stationary_elem_idxs] = temperatures
+                set_time_dep_prps(time, net_temp, lp_solve_temp, fe_solve_temp, mor_solve_temp)
+                return net._stationary_heat_balance(net_temp, lp_solve_temp)
+
+            # Fix a separate power scale for each equation during this solve.
+            # Scaling all physical powers must not change convergence decisions.
+            initial = net.init_temp[stationary_elem_idxs]
+            _, reference, initial_conductance = balance(initial)
+            zero_scale = reference == 0.
+            reference[zero_scale] = abs(initial_conductance[zero_scale])  # A 1 K reference difference.
+            reference[reference == 0.] = 1.  # An isolated, unheated node is already balanced.
+
+            def residual(temperatures):
+                return balance(temperatures)[0] / reference
+
+            # Use a power residual: a zero conductance never hides a heat source.
+            # Deterministic restarts escape a flat Jacobian at an initially closed
+            # joint. Every candidate must pass the actual heat-balance check.
+            for offset in (0., 1., -1., 10., -10., 100., -100., 1000., -1000.):
+                solution = root(residual, initial + offset, options={'xtol': 1e-10})
+                error, scale, conductance = balance(solution.x)
+                unbalanced_isolated = any((conductance == 0.) & (error != 0.))
+                if not unbalanced_isolated and all(isfinite(solution.x)) and all(isfinite(error)) and all(
+                        abs(error) <= 1e-11 * maximum(reference, scale)):
+                    break
+            else:
+                raise RuntimeError('Nonlinear stationary temperatures did not converge '
+                                   'to a physical heat balance: ' + str(solution.message))
+            # balance(solution.x) leaves coefficients at this accepted state.
+        else:
+            set_time_dep_prps(time, net_temp, lp_solve_temp, fe_solve_temp, mor_solve_temp)
+            if stationary_elem_idxs.size:
+                power, scale, conductance = net._stationary_heat_balance(net_temp, lp_solve_temp)
+                disconnected = conductance == 0.
+                if any(power[disconnected] != 0.):
+                    raise RuntimeError('Stationary node has nonzero heat input and zero conductance.')
+                connected = ~disconnected
+                net_temp[stationary_elem_idxs[connected]] += power[connected] / conductance[connected]
+        net._update_lp_link_temperatures(net_temp, lp_solve_temp)
+        # FE inputs must see the newly solved stationary-node temperatures.
+        net._update_fe_link_temperatures(net_temp, lp_solve_temp)
         return lp_solve_temp, fe_solve_temp, mor_solve_temp
 
     def update_time_derivative(time, solve_temp):
@@ -260,7 +278,9 @@ def transient_solution(
             # Heat flux density as inputs
             surf_flux = heat_src[lp_io.surf_net_idxs] / lp_io.lp_sys.surf_areas
             flow = (lp_io.lp_sys.Qs @ surf_flux).ravel()
-            flow += (lp_io.L_film_margs @ net_temp[lp_io.link_elem_net_idxs]).ravel()
+            inputs = (lp_io.link_temps if lp_io.link_temps is not None
+                      else net_temp[lp_io.link_elem_net_idxs])
+            flow += (lp_io.L_film_margs @ inputs).ravel()
             B = lp_io.M_inv.data * flow
             temp_deriv.append(B - sparse_dot(lp_io.A, part_temp))
         for ffe_io, part_temp in zip(ffe_ios, fe_solve_temp):
@@ -271,7 +291,7 @@ def transient_solution(
             add.at(
                 surf_flux,
                 ffe_io.film_surf_idxs,
-                ffe_io.films * net_temp[ffe_io.link_elem_net_idxs],
+                ffe_io.films * ffe_io.link_temps,
             )
             # TODO: speed up by only multiply with changed fluxes and used surfs
             #   otherwise use old b; Another possibility is to use known indices
@@ -288,7 +308,7 @@ def transient_solution(
             add.at(
                 surf_flux,
                 mor_io.film_surf_idxs,
-                mor_io.films * (net_temp[mor_io.link_elem_net_idxs] - mor_io.ref_temp),
+                mor_io.films * (mor_io.link_temps - mor_io.ref_temp),
             )
             temp_deriv.append(
                 (
@@ -421,6 +441,18 @@ def store_results(net, time, net_temp, io_temp, res_collector):
     res_collector.net_posns.append(posn)
     if io_temp.size > 0:
         res_collector.io_temps.append(io_temp)
+    # Save actual LP interface powers while current material/film properties
+    # are available. Ordinary area-mean temperatures cannot reconstruct them.
+    lp_heats = {}
+    if net._lp_ios:
+        lp_states = io_temp.view(res_collector.io_temp_dt)[0]['lp']
+        for i, io in enumerate(net._lp_ios):
+            body_temp = lp_states[str(i)]
+            inputs = io.link_temps if io.link_temps is not None else net_temp[io.link_elem_net_idxs]
+            for j, (src, dst) in enumerate(zip(io.link_self_net_idxs, io.link_elem_net_idxs)):
+                if (dst, src) not in lp_heats:
+                    lp_heats[src, dst] = float(io.L_film_margs[:, j] @ (body_temp - inputs[j]))
+    res_collector.lp_link_heats.append(lp_heats)
     if net._lp_ios:
         lp_M_diag = [lp_io.lp_sys.M_diag.copy() for lp_io in net._lp_ios]
         res_collector.lp_M_diagss.append(lp_M_diag)
