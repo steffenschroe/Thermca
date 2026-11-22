@@ -177,6 +177,13 @@ class Network:
             temp_bound_node_elems,
         ) = _get_sorted_node_elems(model, all_temp_bound_elems)
         self._link_elems = _get_link_elems(model)
+        source_targets = [src.net_elem for src in self._boundary_elems[HeatSource]]
+        if len(set(source_targets)) != len(source_targets):
+            raise ValueError('Multiple HeatSource objects on the same element are not supported.')
+        link_pairs = [frozenset((link.elem0, link.elem1)) for link in
+                      self._link_elems[CondLink] + self._link_elems[FilmLink]]
+        if len(set(link_pairs)) != len(link_pairs):
+            raise ValueError('Parallel CondLink or FilmLink objects between the same endpoints are not supported.')
         (
             self.elem_idx,
             self._node_count,
