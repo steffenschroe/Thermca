@@ -1,18 +1,20 @@
 """Test transient solutions of lumped parameter systems"""
 
 import math
+from math import tau
 
 import pytest
 # fmt: off
 from numpy import (
     array, sin, cos, pi, zeros, exp, set_printoptions, max as amax, abs as aabs,
-    allclose, genfromtxt
+    allclose, genfromtxt, log
 )
 # fmt: on
 from thermca.lib import lp_parts
 from thermca.lpm.asm import Asm
 from thermca.lpm.cube import Cube
-from thermca.lpm.cyl import Cyl
+from thermca.lpm.cyl import Cyl, EQUAL_RAD, EQUAL_VOL
+from thermca.lpm.lp_cyl import LPCyl
 from thermca.lpm.asm import Surf
 from thermca.materials import Solid
 from thermca.model import Model
@@ -22,6 +24,43 @@ from thermca.lpm.lp_part import LPPart
 from thermca.pointnodes import BoundNode, StatNode
 from thermca.links import FilmLink
 import thermca.lib.lp_parts
+
+
+def make_lp_cyl(lgth_div, rad_div, mode, lgth=2.0, inner=0.5, outer=1.5):
+    return LPCyl(
+        name="c",
+        lgth=lgth,
+        inner_rad=inner,
+        outer_rad=outer,
+        lgth_div=lgth_div,
+        rad_div=rad_div,
+        posn=zeros(3),
+        dirn=array([1.0, 0.0, 0.0]),
+        rad_div_mode=mode,
+    )
+
+
+@pytest.mark.parametrize("mode", [EQUAL_RAD, EQUAL_VOL])
+def test_radial_series_cond(mode):
+    """One column of rings in series (cond = 1 / series_cond(1/cond)) must equal
+    tau*L / ln(r_last/r_first), the conductance of a hollow cylinder wall."""
+    c = make_lp_cyl(lgth_div=1, rad_div=5, mode=mode)
+    _, gy, _ = c.node_geras()
+    r = c.rad_node_lctns()
+    series_cond = 1.0 / sum(1.0 / gy[i, i + 1] for i in range(4))
+    assert series_cond == pytest.approx(tau * c.lgth / log(r[-1] / r[0]))
+
+
+@pytest.mark.parametrize("mode", [EQUAL_RAD, EQUAL_VOL])
+def test_axial_series_cond(mode):
+    """One ring of columns in series (series_cond = 1 / sum(1/cond)) must equal
+    base area / distance between the first and last node."""
+    c = make_lp_cyl(lgth_div=6, rad_div=1, mode=mode)
+    gx, _, _ = c.node_geras()
+    x = c.axial_node_lctns()
+    area = tau / 2.0 * (c.outer_rad**2 - c.inner_rad**2)
+    series_cond = 1.0 / sum(1.0 / gx[i, i + 1] for i in range(5))
+    assert series_cond == pytest.approx(area / (x[-1] - x[0]))
 
 
 def test_1d_heat_flow_in_cyl_and_block_linked_by_film_coef():

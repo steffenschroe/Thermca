@@ -280,9 +280,6 @@ class LPCyl:
         x_border, y_border = self.axial_borders(), self.rad_borders()
         node_count = ydivs * xdivs
         entries_x, entries_y = {}, {}
-        # Preserve the upstream coefficient layout: both directions were
-        # written into gera4d_x.data. Correcting that is a separate change.
-        radial_entries = entries_x
 
         def node_index(y, x):
             return y * xdivs + x
@@ -299,7 +296,7 @@ class LPCyl:
         # Geometric ratios for conductances in y-direction
         for yi in range(ydivs - 1):
             for xi in range(xdivs):
-                radial_entries[(node_index(yi, xi), node_index(yi + 1, xi))] = (
+                entries_y[(node_index(yi, xi), node_index(yi + 1, xi))] = (
                     tau
                     * (x_border[xi + 1] - x_border[xi])
                     / log(y_node[yi + 1] / y_node[yi])
@@ -312,11 +309,12 @@ class LPCyl:
                 rows.extend((i, j))
                 cols.extend((j, i))
                 values.extend((value, value))
-            matrices.append(coo_matrix(
-                (values, (rows, cols)), shape=(node_count, node_count)
-            ).tocsr())
+            matrices.append(
+                coo_matrix(
+                    (values, (rows, cols)), shape=(node_count, node_count)
+                ).tocsr()
+            )
         return (*matrices, csr_matrix((node_count, node_count)))
-
 
     def bounding_box(self):
         """The bounding box of the points of the mesh.
