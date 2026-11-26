@@ -6,7 +6,7 @@ from collections import namedtuple
 from dataclasses import dataclass
 from typing import Union, Callable, Sequence, Optional
 
-from numpy.core.multiarray import ndarray  # for type hints
+from numpy import ndarray  # for type hints
 from numpy import isfinite
 
 from thermca.materials import Material, Fluid

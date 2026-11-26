@@ -12,7 +12,7 @@ from numpy import (
 )
 # fmt: on
 from numpy import sum as asum
-from numpy.core.multiarray import ndarray
+from numpy import ndarray
 
 
 def func_to_table(temp, func):

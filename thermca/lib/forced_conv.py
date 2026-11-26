@@ -9,7 +9,7 @@ coefficients on surfaces of bodies
 from math import tau
 
 from numpy import where, sin, sqrt
-from numpy.core.multiarray import ndarray  # for type hints
+from numpy import ndarray  # for type hints
 
 from thermca._utils.func_tools import curry
 from thermca.materials import Fluid

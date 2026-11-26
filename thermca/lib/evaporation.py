@@ -6,7 +6,7 @@
 """
 
 from numpy import exp
-from numpy.core.multiarray import ndarray  # for type hints
+from numpy import ndarray  # for type hints
 
 from thermca._utils.func_tools import curry
 from thermca.materials import Fluid
