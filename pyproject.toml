@@ -32,7 +32,7 @@ dependencies = [
 ]
 
 [tool.setuptools.package-data]
-docs = ["examples/*"]
+docs = ["examples/*", "examples/data/*"]
 
 [tool.black]
 line-length = 88
