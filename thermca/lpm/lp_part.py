@@ -1,14 +1,15 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 from collections import namedtuple
+from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
-from thermca.lpm.asm import Asm
+from thermca.lpm.asm import Asm, Body
 from thermca.lpm.cube import Cube
 from thermca.lpm.cyl import Cyl
 from thermca.materials import Solid  # for type hints
 from thermca.baseelements import ModelElement, check_name, NetDat
-from thermca.lpm.lp_construction import create_lp_elems
+from thermca.lpm.lp_construction import create_lp_elems, resolve_body_materials
 
 from numpy import array
 from scipy import spatial
@@ -22,9 +23,10 @@ class LPPart(ModelElement):
         asm: An assembly defines the geometry as connected rectangular
             blocks and cylinders. Additionally, surfaces are defined as
             interfaces for heat exchange between the model elements.
-        matl: Defines the material of the part. If the material has
-            temperature dependent properties, the properties will be
-            set for the initial temperature of the part.
+        matl: One Solid for the entire part, a mapping from Body names
+            to Solid materials, or a sequence in Body declaration order.
+            With per-body materials, every Cube and Cyl must belong to one Body.
+            Material properties are evaluated at init_temp unless temp_dependent is enabled.
         init_temp: Initial temperature
         posn: Origin position with the x, y and z coordinate; The
             x-axis points to the right, the y-axis points up, and the
@@ -35,18 +37,25 @@ class LPPart(ModelElement):
 
     Attributes:
         surf: Coupling surfaces
+        body: Named body groups with their assigned materials and volumes
     """
 
     asm: Asm
-    matl: Solid
+    matl: Solid | Mapping[str, Solid] | Sequence[Solid]
     init_temp: float = 0.0
     posn: tuple[float, float, float] = (0.0, 0.0, 0.0)
     temp_dependent: bool = False
     surf: NamedTuple[LPPartSurf] = field(init=False)
+    body: NamedTuple[LPPartBody] = field(init=False)
     name: str = ''
     _net_dat: NetDat = field(init=False, repr=False)
 
     def __post_init__(self):
+        bodies, _, elem_matls = resolve_body_materials(self.asm, self.matl)
+        if self.temp_dependent and any(m._orthotropic_condy is not None for m in elem_matls):
+            raise ValueError("Temperature dependent orthotropic material is not supported!")
+        BodyTuple = namedtuple('BodyTuple', bodies)
+        self.body = BodyTuple(*(LPPartBody(self, body) for body in bodies.values()))
         super().__init__()
         lp_blocks, lp_cyls, lp_link_surfs, force_cont_pairs = create_lp_elems(self.asm)
         surf = {
@@ -91,6 +100,28 @@ class LPPart(ModelElement):
 
     def __hash__(self):
         return id(self)
+
+
+@dataclass(eq=False)
+class LPPartBody:
+    """A named body group and its material in an LPPart."""
+
+    part: LPPart = field(repr=False)
+    _body: Body = field(repr=False)
+
+    @property
+    def name(self) -> str:
+        return self._body.name
+
+    @property
+    def matl(self) -> Solid:
+        """Current material assigned to this body through the part."""
+        _, materials, _ = resolve_body_materials(self.part.asm, self.part.matl)
+        return materials[self.name]
+
+    def vol(self):
+        """Volume of the cubes and cylinders in this body."""
+        return sum(elem.vol() for elem in self._body.elems)
 
 
 @dataclass

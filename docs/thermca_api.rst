@@ -22,6 +22,10 @@ Lumped parameter parts
     :members:
 .. autoclass:: thermca.Asm
     :members:
+.. autoclass:: thermca.Body
+    :members:
+.. autoclass:: thermca.LPPartBody
+    :members:
 .. autoclass:: thermca.Surf
     :members:
 .. autoclass:: thermca.Cube

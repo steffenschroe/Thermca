@@ -28,6 +28,35 @@ class BodyFace:
 
 
 @dataclass
+class Body(AssemblyElement):
+    """Named volume of a collection of cubes and cylinders
+
+    A volume shares a material within an LPPart.
+
+    Args:
+        name: Name used to assign the material in LPPart.
+        elems: Cube and Cyl elements in the assembly.
+    """
+
+    name: str
+    elems: tuple[Cube | Cyl, ...] | list[Cube | Cyl]
+
+    def __post_init__(self):
+        from thermca.lpm.cube import Cube
+        from thermca.lpm.cyl import Cyl
+
+        check_name(self.name)
+        if not self.name:
+            raise ValueError("A Body must have a name.")
+        self.elems = tuple(self.elems)
+        if not self.elems or not all(
+            isinstance(elem, (Cube, Cyl)) for elem in self.elems
+        ):
+            raise ValueError("A Body must contain one or more Cube or Cyl elements.")
+        super().__init__()
+
+
+@dataclass
 class Surf(AssemblyElement):
     """Coupling surface
 
@@ -38,6 +67,7 @@ class Surf(AssemblyElement):
         faces: Body surfaces
         name: Name of the coupling surface.
     """
+
     name: str
     faces: list | tuple
 
@@ -59,6 +89,7 @@ class ForceConts(AssemblyElement):
         face_pairs: Pairs of body faces to be merged.
         name: Name of contact collection
     """
+
     face_pairs: list[tuple[BodyFace, BodyFace]]
     name: str = ''
 
@@ -76,6 +107,9 @@ class Asm:
     | Bodies for basic    | 'Cube' and 'Cyl' |
     | solid geometries    |                  |
     |                     |                  |
+    | Body Groups for     | 'Body'           |
+    | material assignment |                  |
+    |                     |                  |
     | Surfaces to define  | 'Surf'           |
     | coupling interfaces |                  |
     |                     |                  |
@@ -84,12 +118,19 @@ class Asm:
     +---------------------+------------------+
 
     The body assembly is implemented as a context manager. Add body
-    assembly elements by creating them inside a with block.
+    assembly elements by creating them inside a with block. Only one
+    assembly context can be active at a time.
 
-    If faces of two bodies are in contact, then these bodies get merged
-    on the faces. A special case are subdivided basic bodies. Their
-    faces can only be merged if they have the same number of sub-faces
-    or one non subdivided face is in contact with a subdivided face.
+    Once two faces are in contact, their sub-face counts determine the
+    coupling. Two undivided faces form one pair. An undivided face pairs
+    with every sub-face on the other side. Two subdivided faces pair in
+    index order when their counts match. Unequal counts greater than one
+    produce no coupling.
+
+    Each pair combines its two margin conductances in series. In a
+    one-to-many contact, every pair uses the full margin conductance of
+    the undivided face. Pairing does not weight or distribute that
+    conductance according to geometric overlap between sub-faces.
 
     If two bodies are supposed to be thermally coupled,
     but not touching each other: merge them with 'ForceConts'.
@@ -109,6 +150,8 @@ class Asm:
         ...         hgt=.06,
         ...         depth=.025,
         ...     )
+        ...     Body('handle', [handle])
+        ...     Body('head', [head])
         ...     Surf('handle', [handle.face.base, handle.face.outer])
         ...     Surf('head', head.face)  # All cube faces
     """
@@ -118,57 +161,54 @@ class Asm:
     def __init__(self, name: str = None):
         from thermca.lpm.cube import Cube
         from thermca.lpm.cyl import Cyl
+
         self.name = name
-        self._assemblies = []
         self._elems = {
             Cube: [],
             Cyl: [],
+            Body: [],
             Surf: [],
             ForceConts: [],
         }
-
-        if Asm.reference_stack:  # Sub-context
-            self._assemblies.append(self)
 
     @staticmethod
     def _append(elem):
         """Adds an element to the body assembly"""
         if not Asm.reference_stack:
-            raise RuntimeError(f"{type(elem)} '{elem.name}' should be used in a 'with' "
-                               f"code block using a 'BodyASM' instance as the context.")
+            raise RuntimeError(
+                f"{type(elem)} '{elem.name}' should be used in a 'with' "
+                f"code block using a 'BodyASM' instance as the context."
+            )
         current_asm = Asm.reference_stack[-1]
         for cls in elem.__class__.__mro__:
             if cls in current_asm._elems:
                 current_asm._elems[cls].append(elem)
                 break
         else:
-            raise RuntimeError(f"{type(elem)} '{elem.name}' could not be added to the assembly.")
+            raise RuntimeError(
+                f"{type(elem)} '{elem.name}' could not be added to the assembly."
+            )
 
     def __enter__(self):
+        if Asm.reference_stack:
+            raise RuntimeError("Nested assembly contexts are not supported.")
+        self._elems.setdefault(Body, [])
         Asm.reference_stack.append(self)
         return self
 
     def __exit__(self, _0, _1, _2):
-        if len(Asm.reference_stack) == 1:  # Exit the root assembly
-            pass
-
         if Asm.reference_stack.pop() is not self:
-            raise RuntimeError("Got the wrong model context during exit of the "
-                               "with code block.")
+            raise RuntimeError(
+                "Got the wrong model context during exit of the " "with code block."
+            )
 
     def __contains__(self, elem):
         """Returns true, if an element is inside the assembly"""
-        return type(elem) in self._elems and (
-            elem in self._elems[type(elem)])
+        return type(elem) in self._elems and (elem in self._elems[type(elem)])
 
     def _get_all_elems_of_type(self, elem_type):
-        """Returns a list of all elements of the specified type from
-        this context, and it's nested sub-contexts
-        """
-        elems = list(self._elems[elem_type])
-        for sub_asm in self._assemblies:
-            elems.extend(self._elems[elem_type])
-        return elems
+        """Return the elements of the specified type in this assembly."""
+        return list(self._elems.get(elem_type, ()))
 
     @wraps(plot_asm)
     def plot(self, *args, **kwargs):

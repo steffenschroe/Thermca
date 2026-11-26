@@ -1,7 +1,7 @@
 from scipy.sparse import diags
 from numpy import ndarray, zeros, add, int64, diff, repeat
 
-from thermca.lpm.lp_system import LPSystem
+from thermca.lpm.lp_system import LPSystem, series_conductance
 
 
 class LPIO:
@@ -97,8 +97,7 @@ class LPIO:
                 column.fill(0.)
                 film_conds = face_areas * film
                 marg_conds = -self.lp_sys.L.data[smxdxs]
-                add.at(column, marg_idxs,
-                       film_conds * marg_conds / (film_conds + marg_conds))
+                add.at(column, marg_idxs, series_conductance(film_conds, marg_conds))
                 self._marg_films[i] = film
                 self.film_marg_versions[i] += 1
         self._marg_material_changed = False
@@ -131,7 +130,7 @@ def film_marg_series(lp_sys, films, film_idxs):
         add.at(
             L_film_margs[:, i],
             marg_idxs,
-            film_conds * marg_conds / (film_conds + marg_conds),
+            series_conductance(film_conds, marg_conds),
         )
     return L_film_margs
 

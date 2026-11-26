@@ -1,16 +1,18 @@
 """Construction of the lumped parameter system from body assemblies"""
 
 from itertools import combinations, product
+from collections.abc import Mapping, Sequence
 from numpy import arange, int64, array, hstack, zeros, repeat, add
 from scipy.sparse import diags, dok_matrix
 
-from thermca.lpm.asm import Asm, ForceConts
+from thermca.lpm.asm import Asm, Body, ForceConts
 from thermca.lpm.cube import Cube, Left, Right, Btm, Top, Back, Front
 from thermca.lpm.cyl import Cyl, Base, End, Inner, Outer
 from thermca.lpm.asm import Surf
 from thermca.lpm.lp_cube import LPCube
 from thermca.lpm.lp_cyl import LPCyl
 from thermca.lpm.lp_link_surf import LPLinkSurf
+from thermca.materials import Solid
 
 ABS_TOL = 0.000000001
 MIN_OVLP = 0.000000001  # Required minimum overlap
@@ -18,6 +20,47 @@ MIN_OVLP = 0.000000001  # Required minimum overlap
 X = 0
 Y = 1
 Z = 2
+
+
+def resolve_body_materials(asm, matl):
+    """Return named bodies and materials in the geometry order used by assemble."""
+    elems = asm._get_all_elems_of_type(Cube) + asm._get_all_elems_of_type(Cyl)
+    owners = {id(elem): None for elem in elems}
+    bodies = {}
+    for body in asm._get_all_elems_of_type(Body):
+        if body.name in bodies:
+            raise ValueError(f"Duplicate Body name {body.name!r}.")
+        bodies[body.name] = body
+        for elem in body.elems:
+            elem_id = id(elem)
+            if elem_id not in owners:
+                raise ValueError(f"Body {body.name!r} contains an element outside the assembly.")
+            if owners[elem_id] is not None:
+                raise ValueError("Each assembly element can belong to only one Body.")
+            owners[elem_id] = body.name
+
+    if isinstance(matl, Solid):
+        return bodies, dict.fromkeys(bodies, matl), [matl] * len(elems)
+    if not isinstance(matl, (Mapping, Sequence)):
+        raise TypeError("Expected a Solid or a sequence or mapping of Solid materials.")
+    if not bodies or None in owners.values():
+        raise ValueError("Assign every Cube and Cyl to a Body when specifying per-body materials.")
+    if isinstance(matl, Mapping):
+        missing = bodies.keys() - matl.keys()
+        extra = matl.keys() - bodies.keys()
+        if missing or extra:
+            raise ValueError(
+                f"Material names must match Body names. "
+                f"Missing: {sorted(missing)!r}; extra: {sorted(extra, key=repr)!r}."
+            )
+        materials = {name: matl[name] for name in bodies}
+    else:
+        if len(matl) != len(bodies):
+            raise ValueError("Expected one material for each Body.")
+        materials = dict(zip(bodies, matl))
+    if not all(isinstance(material, Solid) for material in materials.values()):
+        raise TypeError("Body materials must be Solid instances.")
+    return bodies, materials, [materials[owners[id(elem)]] for elem in elems]
 
 
 def faces_to_lp_faces(
@@ -295,7 +338,8 @@ def add_force_cont_pairs_to_grouped_conts(
     return block_block_conts, cyl_cyl_conts, block_cyl_conts
 
 
-def assemble(asm: Asm):
+def assemble(asm: Asm, *, elem_material_idxs=None):
+    """Assemble geometry and, when requested, return material and interface indices."""
 
     lp_blocks, lp_cyls, lp_link_surfs, force_cont_pairs = create_lp_elems(asm)
 
@@ -314,12 +358,19 @@ def assemble(asm: Asm):
 
     elem_idxs = {}
     elem_slice = {}
+    with_materials = elem_material_idxs is not None
+    if not with_materials:
+        elem_material_idxs = [0] * (len(lp_blocks) + len(lp_cyls))
+    # The material indices follow the same cube-then-cylinder order as the DOFs.
+    material_by_elem = dict(zip(lp_blocks + lp_cyls, elem_material_idxs))
+    node_material_idxs = []
     vols = []  # Node volumes (Mx_diag)
     posns = []  # Node positions
     vol_sum = 0.0
     node_count = 0
     for body in lp_blocks + lp_cyls:
         vols.extend(body.node_vols())
+        node_material_idxs.extend([material_by_elem[body]] * body.node_count())
         posns.extend(body.node_lctns() + body.posn)
         elem_idxs[body] = arange(body.node_count(), dtype=int64) + node_count
         elem_slice[body] = slice(node_count, node_count + body.node_count())
@@ -357,6 +408,7 @@ def assemble(asm: Asm):
             lpm_gera_idxs = (gera_idxs[0] + sl.start, gera_idxs[1] + sl.start)
             lpm_gera_dirn[lpm_gera_idxs] = body_coo.data
 
+    interface_geometry = ({}, {}, {})
     for cont in block_block_conts + cyl_cyl_conts + block_cyl_conts + force_cont_pairs:
         face0, face1 = cont
         idxs0 = face0.body_marg_node_idxs() + elem_slice[face0.body].start
@@ -365,13 +417,13 @@ def assemble(asm: Asm):
         face1_node_geras = face1.node_geras()
         if face0_node_geras[X] is not None:
             geras0, geras1 = face0_node_geras[X], face1_node_geras[X]
-            lpm_gera_dirn = lpm_gera[X]
+            direction = X
         elif face0_node_geras[Y] is not None:
             geras0, geras1 = face0_node_geras[Y], face1_node_geras[Y]
-            lpm_gera_dirn = lpm_gera[Y]
+            direction = Y
         elif face0_node_geras[Z] is not None:
             geras0, geras1 = face0_node_geras[Z], face1_node_geras[Z]
-            lpm_gera_dirn = lpm_gera[Z]
+            direction = Z
         if len(geras0) == 1 or len(geras1) == 1 or len(geras0) == len(geras1):
             if len(geras0) == 1:
                 idxs0 = repeat(idxs0, len(geras1))
@@ -379,7 +431,17 @@ def assemble(asm: Asm):
                 idxs1 = repeat(idxs1, len(geras0))
             geras = 1.0 / (1.0 / geras0 + 1.0 / geras1)
             gera_idxs = (hstack((idxs0, idxs1)), hstack((idxs1, idxs0)))
-            lpm_gera_dirn[gera_idxs] = hstack((geras, geras))
+            lpm_gera[direction][gera_idxs] = hstack((geras, geras))
+            if material_by_elem[face0.body] != material_by_elem[face1.body]:
+                # Keep the two half-cell geometry ratios (m) separately so each
+                # receives its own conductivity (W/(m K)) before joining in series.
+                half0 = repeat(geras0, len(idxs0)) if len(geras0) == 1 else geras0
+                half1 = repeat(geras1, len(idxs1)) if len(geras1) == 1 else geras1
+                for row, col, g0, g1 in zip(idxs0, idxs1, half0, half1):
+                    if row < col:
+                        interface_geometry[direction][row, col] = g0, g1
+                    else:
+                        interface_geometry[direction][col, row] = g1, g0
 
     # Conductances from margin nodes to surfaces are needed to compute conductances
     # for temperature boundary conditions on real surfaces and combined conductances of
@@ -449,7 +511,7 @@ def assemble(asm: Asm):
         marg_idxs = smidxs[1]
         add.at(Qs[:, i], marg_idxs, areas)
 
-    return (
+    geometry = (
         array(vols),
         Qs,
         run_geom_ratio_x,
@@ -465,6 +527,9 @@ def assemble(asm: Asm):
         num_body_nodes,
         vol_sum,
     )
+    if with_materials:
+        return (*geometry, array(node_material_idxs, dtype=int64), interface_geometry)
+    return geometry
 
 
 if __name__ == '__main__':

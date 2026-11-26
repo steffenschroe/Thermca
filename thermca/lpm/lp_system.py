@@ -1,19 +1,31 @@
 from __future__ import annotations
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Iterable, Union
 from functools import wraps
+from math import inf
 
-from numpy import zeros, hstack, ones, ndarray, add, empty, sum as asum
+from numpy import (
+    arange, array, argsort, bincount, divide, full, zeros, hstack, ones, ndarray,
+    add, split, unique, sum as asum,
+)
 from scipy.sparse import diags
 from scipy.sparse.linalg import spsolve
 
 from thermca.lpm.asm import Asm
 from thermca.lpm.asm import Surf
 from thermca.materials import Solid
-from thermca.lpm.lp_construction import assemble
-from thermca._utils.sparse import coo_diag_data_idxs, to_csr_data_idxs
+from thermca.lpm.lp_construction import assemble, resolve_body_materials
+from thermca._utils.sparse import to_csr_data_idxs
 from thermca.static_bcs import flatten_bcs, BCs
 import thermca.plot.lp_sys as plot
+
+
+def series_conductance(g0, g1):
+    """Conductance of two paths in series, including two insulating paths."""
+    total = g0 + g1
+    return divide(g0 * g1, total, out=zeros(total.shape), where=total != 0.0)
 
 
 class LPSystem:
@@ -24,7 +36,7 @@ class LPSystem:
     Args:
         asm: Lumped parameter assembly
         init_temp: Initial temperature
-        matl: Material
+        matl: One Solid or materials assigned by Body name or declaration order
         name: Name for debugging
     """
 
@@ -32,10 +44,16 @@ class LPSystem:
         self,
         asm: Asm,
         init_temp: float,
-        matl: Solid,
+        matl: Solid | Mapping[str, Solid] | Sequence[Solid],
         temp_dependent,
         name: str = '',
     ):
+        _, _, elem_materials = resolve_body_materials(asm, matl)
+        materials_by_id = {id(material): material for material in elem_materials}
+        materials = tuple(materials_by_id.values())
+        material_idxs = {key: idx for idx, key in enumerate(materials_by_id)}
+        if temp_dependent and any(m._orthotropic_condy is not None for m in materials):
+            raise ValueError("Temperature dependent orthotropic material is not supported!")
         (
             Mx_diag,
             Qs,
@@ -48,7 +66,11 @@ class LPSystem:
             surf_face_areas,
             dof,
             vol_sum,
-        ) = assemble(asm)
+            node_material_idxs,
+            interface_geometry,
+        ) = assemble(
+            asm, elem_material_idxs=[material_idxs[id(material)] for material in elem_materials]
+        )
         if dof < 1:
             raise ValueError("Assembly must have at least one sub-volume.")
 
@@ -60,49 +82,11 @@ class LPSystem:
         self.surf_names = surf_names
         self.posns = posns
         self.Mx_diag = Mx_diag
-        self.M_diag = matl.vol_capy_interp(init_temp) * Mx_diag
-
-        # Geometry only; only needed for body properties with mean body temperature
-        if dof == 1:  # Add first diagonal entry to the matrix and set to zero
-            L00 = diags([1.0], shape=Lx_x.shape)
-            Lx = Lx_x + Lx_y + Lx_z + L00
-            Lx[0, 0] = 0.0
-        else:
-            Lx = Lx_x + Lx_y + Lx_z
-        if matl._condy is not None:
-            self.L = Lx.copy()
-            self.L.data *= matl.condy_interp(init_temp)
-        if matl._orthotropic_condy is not None:
-            if dof == 1:  # Add first diagonal entry to the matrix and set to zero
-                L00 = diags([1.0], shape=Lx_x.shape)
-                self.L = (
-                    matl._orthotropic_condy[0] * Lx_x
-                    + matl._orthotropic_condy[1] * Lx_y
-                    + matl._orthotropic_condy[2] * Lx_z
-                    + L00
-                )
-                self.L[0, 0] = 0.0
-            else:
-                self.L = (
-                    matl._orthotropic_condy[0] * Lx_x
-                    + matl._orthotropic_condy[1] * Lx_y
-                    + matl._orthotropic_condy[2] * Lx_z
-                )
-
-        Lx_base = Lx.copy()  # Lx without negated sum of rows on diagonal
-        Lx_base_coo = Lx_base.tocoo(copy=False)
-        # L_diag_data_idxs = (Lx_base_coo.row == Lx_base_coo.col).nonzero()[0]
-        self.L_diag_data_idxs = coo_diag_data_idxs(
-            Lx_base.shape, Lx_base.data.shape, Lx_base_coo.row, Lx_base_coo.col
+        self.dof = dof  # Number of unknown temperatures
+        self._assemble_materials(
+            (Lx_x, Lx_y, Lx_z), interface_geometry, materials, node_material_idxs,
+            temp_dependent,
         )
-        Lx_base.data[self.L_diag_data_idxs] = 0.0
-        if temp_dependent:
-            if matl._orthotropic_condy is not None:
-                raise ValueError(
-                    "Temperature dependent orthotropic material is not supported!"
-                )
-            self.Lx_base = Lx_base
-            self.Lx_base_coo = Lx_base_coo
 
         self.surf_face_areas = surf_face_areas
         self.surf_to_marg_data_idxs = [
@@ -129,7 +113,6 @@ class LPSystem:
         # self.C_marg_T = C_marg.T  # Transpose for fast access
         # self.vert_to_dof_idx = vert_to_dof_idx
         # self.dof_to_vert_idx = dof_to_vert_idx
-        self.dof = dof  # Number of unknown temperatures
         self.marg_dof_idxs = [marg for surf, marg in surf_to_marg_idxs]
         self.surf_dof_idxs = [
             surf for surf, marg in surf_to_marg_idxs
@@ -137,19 +120,203 @@ class LPSystem:
         self.surf_areas = Qs.sum(axis=0)
         self.vol = vol_sum
 
+    def _assemble_materials(self, geometry, interfaces, materials, node_matls, temp_dependent):
+        self.L = sum(geometry)
+        diag = arange(self.dof)
+        # State matrices and surface margins cache CSR offsets. Keep a diagonal
+        # slot for every body node and retain edges even when conductivity vanishes.
+        if (self.L.diagonal() == 0.0).any():
+            self.L.setdiag(self.L.diagonal())
+        self.L.sort_indices()
+        self.L_diag_data_idxs = to_csr_data_idxs(self.L, (diag, diag))
+
+        self._uniform_material = None
+        if len(materials) == 1 and materials[0]._condy is not None:
+            material = materials[0]
+            if temp_dependent:
+                self._uniform_material = material
+                self.Lx_base = self.L.copy()
+                self.Lx_base.data[self.L_diag_data_idxs] = 0.0
+                self.Lx_base_coo = self.Lx_base.tocoo(copy=False)
+                # Use the margin column for the temperature of each virtual surface row.
+                self._uniform_temp_rows = self.Lx_base_coo.row.copy()
+                virtual = self._uniform_temp_rows >= self.dof
+                self._uniform_temp_rows[virtual] = self.Lx_base_coo.col[virtual]
+                self.update_material_properties(full(self.dof, self.init_temp))
+            else:
+                self.L.data *= material.condy_interp(self.init_temp)
+                self.M_diag = material.vol_capy_interp(self.init_temp) * self.Mx_diag
+            return
+
+        interface_data = []
+        for axis, contacts in enumerate(interfaces):
+            if not contacts:
+                continue
+            rows, cols = array(list(contacts)).T
+            halves = array(list(contacts.values()))
+            pairs = defaultdict(list)
+            for idx, pair in enumerate(zip(node_matls[rows], node_matls[cols])):
+                pairs[pair].append(idx)
+            # Remove the combined geometry from this directional matrix. Each
+            # interface will be restored from its two material-weighted halves.
+            axis_matrix = geometry[axis]
+            axis_matrix.data[to_csr_data_idxs(axis_matrix, (rows, cols))] = 0.0
+            axis_matrix.data[to_csr_data_idxs(axis_matrix, (cols, rows))] = 0.0
+            axis_matrix.eliminate_zeros()
+            for (mat0, mat1), edges in pairs.items():
+                row, col = rows[edges], cols[edges]
+                forward = to_csr_data_idxs(self.L, (row, col))
+                reverse = to_csr_data_idxs(self.L, (col, row))
+                half0, half1 = halves[edges].T
+                interface_data.append((axis, mat0, mat1, row, col, forward, reverse, half0, half1))
+
+        if temp_dependent:
+            self._prepare_material_updates(geometry, interface_data, materials, node_matls)
+            self.update_material_properties(full(self.dof, self.init_temp))
+        else:
+            capacities = array([m.vol_capy_interp(self.init_temp) for m in materials])
+            self.M_diag = capacities[node_matls] * self.Mx_diag
+            conductivities = array([
+                full(3, m.condy_interp(self.init_temp))
+                if m._orthotropic_condy is None else m._orthotropic_condy
+                for m in materials
+            ]).T
+            self.L.data.fill(0.0)
+            for matrix, axis_condy in zip(geometry, conductivities):
+                coo = matrix.tocoo()
+                off_diag = coo.row != coo.col
+                rows, columns = coo.row[off_diag], coo.col[off_diag]
+                offsets = to_csr_data_idxs(self.L, (rows, columns))
+                self.L.data[offsets] += coo.data[off_diag] * axis_condy[node_matls[columns]]
+            for axis, mat0, mat1, _, _, forward, reverse, half0, half1 in interface_data:
+                cond = series_conductance(
+                    half0 * conductivities[axis, mat0], half1 * conductivities[axis, mat1]
+                )
+                self.L.data[forward] -= cond
+                self.L.data[reverse] -= cond
+            self._set_body_diagonal()
+
+    def _prepare_material_updates(self, geometry, interface_data, materials, node_matls):
+        def group_indices(labels):
+            # Stable grouping preserves the original CSR order within each material.
+            ends = bincount(labels, minlength=len(materials)).cumsum()
+            return split(argsort(labels, kind='stable'), ends[:-1])
+
+        combined = sum(geometry).tocoo()
+        off_diag = combined.row != combined.col
+        columns = combined.col[off_diag]
+        rows = combined.row[off_diag]
+        ratios = combined.data[off_diag]
+        offsets = to_csr_data_idxs(self.L, (rows, columns))
+        # A virtual surface row uses the temperature and material of its margin column.
+        virtual = rows >= self.dof
+        rows[virtual] = columns[virtual]
+        nodes_by_material = group_indices(node_matls)
+        edges_by_material = group_indices(node_matls[columns])
+
+        self._material_limits = []
+        self._capacity_updates = []
+        self._conductivity_updates = []
+        self._interface_data = []
+        self.M_diag = zeros(self.dof)
+        self.L.data.fill(0.0)
+        # Single-sample Solid tables have no temperature dependence. Keep custom
+        # interpolation methods on the update path even if their tables are scalar.
+        conductivity_updates = [
+            None
+            if getattr(m.condy_interp, '__func__', None) is Solid.condy_interp
+            and m._condy.shape[1] == 1
+            else m.condy_interp
+            for m in materials
+        ]
+        for material, nodes, edges, condy_interp in zip(
+            materials, nodes_by_material, edges_by_material, conductivity_updates,
+        ):
+            check = material.check_limits
+            self._material_limits.append(
+                (material, nodes, getattr(check, '__func__', None) is not Solid.check_limits)
+            )
+            volumes = self.Mx_diag[nodes]
+            capacity = material.vol_capy_interp
+            if (
+                getattr(capacity, '__func__', None) is Solid.vol_capy_interp
+                and material._vol_capy.size == 1
+            ):
+                self.M_diag[nodes] = capacity(self.init_temp) * volumes
+            else:
+                self._capacity_updates.append((capacity, nodes, volumes))
+
+            if condy_interp is None:
+                self.L.data[offsets[edges]] = material.condy_interp(self.init_temp) * ratios[edges]
+            elif edges.size:
+                self._conductivity_updates.append(
+                    (condy_interp, rows[edges], columns[edges], offsets[edges], ratios[edges])
+                )
+
+        interface_offsets = []
+        for _, mat0, mat1, rows, cols, forward, reverse, half0, half1 in interface_data:
+            interp0, interp1 = conductivity_updates[mat0], conductivity_updates[mat1]
+            if interp0 is None:
+                half0 = half0 * materials[mat0].condy_interp(self.init_temp)
+            if interp1 is None:
+                half1 = half1 * materials[mat1].condy_interp(self.init_temp)
+            if interp0 is None and interp1 is None:
+                cond = series_conductance(half0, half1)
+                self.L.data[forward] -= cond
+                self.L.data[reverse] -= cond
+            else:
+                self._interface_data.append((interp0, interp1, rows, cols, forward, reverse, half0, half1))
+                interface_offsets.extend((forward, reverse))
+
+        # Several directions can contribute to the same interface entry. Restore
+        # its baseline once per update before accumulating the changing terms.
+        offsets = unique(hstack(interface_offsets)) if interface_offsets else arange(0)
+        self._interface_base = offsets, self.L.data[offsets].copy()
+        self._set_body_diagonal()
+
+    def _set_body_diagonal(self):
+        # Only body-to-body edges contribute to the Laplacian diagonal.
+        # Virtual margin rows follow the body rows in CSR. Each body row has
+        # a stored diagonal, so all body row starts are valid for reduceat.
+        self.L.data[self.L_diag_data_idxs] = 0.0
+        body_end = self.L.indptr[self.dof]
+        self.L.data[self.L_diag_data_idxs] = -add.reduceat(
+            self.L.data[:body_end], self.L.indptr[:self.dof]
+        )
+
     def update_material_properties(self, body_temps):
-        self.matl.check_limits(body_temps)
-        body_and_surf_temps = empty(self.L.shape[0])
-        body_and_surf_temps[: self.dof] = body_temps
-        for marg_idxs, surf_idxs in zip(self.marg_dof_idxs, self.surf_dof_idxs):
-            body_and_surf_temps[surf_idxs] = body_temps[marg_idxs]
-        cond_temp = (
-            body_and_surf_temps[self.Lx_base_coo.row]
-            + body_and_surf_temps[self.Lx_base_coo.col]
-        ) / 2.0
-        self.L.data = self.matl.condy_interp(cond_temp) * self.Lx_base.data
-        self.L.data[self.L_diag_data_idxs] = -self.L[: self.dof].sum(axis=1).ravel()
-        self.M_diag = self.matl.vol_capy_interp(body_temps) * self.Mx_diag
+        if self._uniform_material is not None:
+            material = self._uniform_material
+            material.check_limits(body_temps)
+            edge_temps = (body_temps[self._uniform_temp_rows]
+                          + body_temps[self.Lx_base_coo.col]) / 2.0
+            self.L.data[:] = material.condy_interp(edge_temps) * self.Lx_base.data
+            self.M_diag = material.vol_capy_interp(body_temps) * self.Mx_diag
+            self._set_body_diagonal()
+            return
+
+        for material, nodes, custom_check in self._material_limits:
+            if custom_check or material.limits[0] > -inf or material.limits[1] < inf:
+                material.check_limits(body_temps[nodes])
+        for capacity, nodes, volumes in self._capacity_updates:
+            self.M_diag[nodes] = capacity(body_temps[nodes]) * volumes
+        for conductivity, rows, cols, offsets, ratios in self._conductivity_updates:
+            edge_temps = (body_temps[rows] + body_temps[cols]) / 2.0
+            self.L.data[offsets] = conductivity(edge_temps) * ratios
+        offsets, base = self._interface_base
+        self.L.data[offsets] = base
+        for interp0, interp1, rows, cols, forward, reverse, half0, half1 in self._interface_data:
+            # Evaluate both halves at the mean endpoint temperature, as on an
+            # internal edge, and use the same series conductance in both directions.
+            edge_temps = (body_temps[rows] + body_temps[cols]) / 2.0
+            cond = series_conductance(
+                half0 if interp0 is None else half0 * interp0(edge_temps),
+                half1 if interp1 is None else half1 * interp1(edge_temps),
+            )
+            self.L.data[forward] -= cond
+            self.L.data[reverse] -= cond
+        if self._conductivity_updates or self._interface_data:
+            self._set_body_diagonal()
 
     def solve(self, bound_condns: Iterable[BCs]) -> StaticResult:
         """Stationary (equilibrium) solution for LP-system
@@ -236,7 +403,7 @@ class LPSystem:
                 add.at(
                     L_film_margs[:, i],
                     marg_idxs,
-                    film_conds * marg_conds / (film_conds + marg_conds),
+                    series_conductance(film_conds, marg_conds),
                 )
             L = self.L[: self.dof] + asum(
                 [diags(L_film_marg, format='csr') for L_film_marg in L_film_margs.T]
@@ -270,10 +437,9 @@ class LPSystem:
             # L_uu⋅τ_u = q̇_u - L_kuᵀ⋅τ_k
             # lhs⋅τ_u  = rhs
             L_ku = self.L[bound_dofs]
-            # Add margin conductances stored in last rows to diagonal elements with negated sum
-            L.data[self.L_diag_data_idxs] = (
-                L.data[self.L_diag_data_idxs] - L_ku.sum(axis=0).data
-            )
+            # Each fixed-temperature margin adds conductance to its body node.
+            # Film assembly can change the CSR layout, so update by node index.
+            L.setdiag(L.diagonal() - L_ku.sum(axis=0).A1)
             rhs = flows - L_ku.T @ bound_temps
             lhs = L
         else:

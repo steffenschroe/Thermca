@@ -23,8 +23,8 @@ from thermca.lib.ball_screw import SNGL_NUT, DBLE_NUT
 from thermca._utils.func_tools import curry
 from thermca.lpm.cube import Cube
 from thermca.lpm.cyl import Cyl
-from thermca.lpm.asm import Asm, Surf, ForceConts
-from thermca.lpm.lp_part import LPPart
+from thermca.lpm.asm import Asm, Body, Surf, ForceConts
+from thermca.lpm.lp_part import LPPart, LPPartBody
 from thermca.fem.fe_part import FEPart, FEPartBody, SFC_TO_CENTER_PLANE, SFC_TO_SFC
 from thermca.mesh import Mesh, TRIANGLE, TETRA
 from thermca.solver import RK23, RK45, LSODA
@@ -38,7 +38,7 @@ __all__ = [
     'FluxSource', 'Result', 'Solid', 'Fluid', 'func_to_table', 'solids',
     'fluids', 'bearing', 'contact', 'free_conv', 'forced_conv', 'radiation',
     'evaporation', 'combd_film', 'curry', 'ball_screw',
-    'Cube', 'Cyl', 'Asm', 'Surf', 'ForceConts', 'LPPart',
+    'Cube', 'Cyl', 'Asm', 'Body', 'Surf', 'ForceConts', 'LPPart', 'LPPartBody',
     'lp_parts', 'FEPart', 'FEPartBody', 'Mesh',
     'SFC_TO_CENTER_PLANE', 'SFC_TO_SFC', 'CAPY', 'HEAT', 'COND', 'LINK', 'TEMP',
     'LUMP_NODE_IDX', 'POINT_IDX', 'BODY_POINT_IDX', 'COLOR_BAR', 'HEAT_SRC', 'EDGE',
