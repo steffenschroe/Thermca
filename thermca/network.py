@@ -218,6 +218,7 @@ class Network:
                 part.lump_cond_meth,
                 part.temp_dependent,
                 part.name,
+                body_connectivity=getattr(part, '_body_connectivity', None),
             )
             for part in fe_parts
         ]

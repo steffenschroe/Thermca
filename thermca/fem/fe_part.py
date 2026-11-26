@@ -11,7 +11,12 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
 from thermca.mesh import (
-    Mesh, TETRA, TRIANGLE, triangles_area, tetras_vol, block_center_point,
+    Mesh,
+    TETRA,
+    TRIANGLE,
+    triangles_area,
+    tetras_vol,
+    block_center_point,
 )
 from thermca.materials import Solid
 from thermca.baseelements import ModelElement, NetDat, check_name
@@ -182,7 +187,9 @@ class FEPart(ModelElement):
             raise ValueError(f"Names of bodies and surfaces {names} are not unique!")
 
         if not self._body_mesh.cell_blocks or not self._surf_meshes.cell_blocks:
-            raise ValueError("Expected at least one tetrahedron body and one triangle surface.")
+            raise ValueError(
+                "Expected at least one tetrahedron body and one triangle surface."
+            )
         if any(
             len(cells) == 0
             for cells in self._body_mesh.cell_blocks + self._surf_meshes.cell_blocks
@@ -190,7 +197,7 @@ class FEPart(ModelElement):
             raise ValueError("Body and surface cell blocks must contain cells.")
         self._resolve_body_materials()
         tetras = vstack(self._body_mesh.cell_blocks)
-        _connected_body_vertices(tetras)
+        self._body_connectivity = (tetras, _connected_body_vertices(tetras))
 
         if self.lump_cond_meth not in (None, SFC_TO_SFC, SFC_TO_CENTER_PLANE):
             raise Exception(
@@ -229,7 +236,9 @@ class FEPart(ModelElement):
         materials = _body_materials(self._body_mesh.block_names, self.matl)
         orthotropic = any(matl._orthotropic_condy is not None for matl in materials)
         if self.temp_dependent and orthotropic:
-            raise ValueError("Temperature dependent orthotropic material is not supported.")
+            raise ValueError(
+                "Temperature dependent orthotropic material is not supported."
+            )
         if self.mor_dof is not None and (self.temp_dependent or orthotropic):
             raise ValueError(
                 "Order reduced part element does not support temperature dependent "

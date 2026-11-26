@@ -4,10 +4,38 @@ import numpy as np
 import pytest
 from scipy.sparse import diags
 
-from thermca import Solid
+from thermca import Mesh, Solid
 from thermca.fem.fe_system import FESystem
 from thermca.fem.ffe_io import FFEIO
 from thermca.tests.test_mesh import mesh
+
+
+@pytest.mark.parametrize('temp_dependent', [False, True])
+def test_film_on_insulating_body_uses_correct_nodes(temp_dependent):
+    # Two unit tetrahedra share a face. Node 0 is exclusive to the insulator.
+    points = np.array([[0., 0., -1.], [0., 0., 0.], [1., 0., 0.],
+                       [0., 1., 0.], [0., 0., 1.]])
+    bodies = Mesh(points, [[[1, 2, 3, 4]], [[0, 1, 2, 3]]],
+                  ['tetra', 'tetra'], ['conductor', 'insulator'])
+    surface = Mesh(points, [[[2, 1, 0]]], ['triangle'], ['exposed'])
+    system = FESystem(
+        bodies, surface, init_temp=20.,
+        matl={'insulator': Solid(condy=0., dens=2., spec_heat=3.),
+              'conductor': Solid(condy=1., dens=1., spec_heat=2.)},
+        lump_cond_meth=None, temp_dependent=temp_dependent,
+    )
+    io = FFEIO(
+        system, films=np.array([2.]), film_surf_idxs=np.array([0]),
+        surf_net_idxs=np.array([0]), link_elem_net_idxs=np.array([1]),
+        link_self_net_idxs=np.array([0]),
+    )
+
+    # Each tetrahedron contributes one quarter of its volume to each node.
+    np.testing.assert_allclose(system.M_diag, np.array([6, 8, 8, 8, 2]) / 24)
+    np.testing.assert_allclose(system.L.toarray()[0], 0.)
+    # The exposed triangle has area 1/2, shared equally by its three vertices.
+    expected = np.array([1., 1., 1., 0., 0.]) / (3 * system.M_diag)
+    np.testing.assert_allclose((io.A - io.A_body).diagonal(), expected)
 
 
 @pytest.mark.parametrize('property_name', ['dens', 'spec_heat'])
