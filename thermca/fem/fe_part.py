@@ -24,6 +24,7 @@ from thermca.baseelements import ModelElement, NetDat, check_name
 # Method to calculate lumped conductance parameters for visualisation
 SFC_TO_CENTER_PLANE = 'surf_to_center_plane'
 SFC_TO_SFC = 'surf_to_surf'
+BODY_SFC_NETWORK = 'static_condensation'
 
 
 def _body_materials(body_names, matl):
@@ -135,8 +136,7 @@ class FEPart(ModelElement):
             temperature during the simulation. If None, 'init_temp' is
             chosen.
         lump_cond_meth: Method to determine lumped conductance. The
-            lumped conductance is used during visualisation. It shows
-            the overall conductance of the surfaces to the body center.
+            surface-to-center estimates are used during visualisation.
             If set to SFC_TO_SFC, the method determines a mean
             conductance from the surfaces to the body center.
             Therefore, all combinations of conductances from surface
@@ -148,6 +148,11 @@ class FEPart(ModelElement):
             conductance to a plane that contains the body center and
             has a normal vector going through the particular surface
             center.
+            BODY_SFC_NETWORK computes a steady-state conductance matrix for
+            the body and surface mean temperatures at init_temp. It eliminates
+            FE temperature variations that leave those averages fixed.
+            The result plot shows a capacity for each body and conductances
+            between bodies and from bodies to coupling surfaces they touch.
         temp_dependent: Switch for temperature dependent material
             behavior; If the model has reduced DOF, temperature
             dependent material is not supported.
@@ -199,7 +204,12 @@ class FEPart(ModelElement):
         tetras = vstack(self._body_mesh.cell_blocks)
         self._body_connectivity = (tetras, _connected_body_vertices(tetras))
 
-        if self.lump_cond_meth not in (None, SFC_TO_SFC, SFC_TO_CENTER_PLANE):
+        if self.lump_cond_meth not in (
+            None,
+            SFC_TO_SFC,
+            SFC_TO_CENTER_PLANE,
+            BODY_SFC_NETWORK,
+        ):
             raise Exception(
                 f"Given lumped_cond_meth '{self.lump_cond_meth}' is not supported!"
             )
@@ -250,6 +260,30 @@ class FEPart(ModelElement):
         """Volume of the part"""
         return sum(body.vol() for body in self.body)
 
+    def lumped_conductance(self):
+        """Compute the conductance matrix in W/K at init_temp by static condensation.
+
+        Rows and columns follow the order in self.body, then self.surf.
+        Multiplying by the volume-weighted body and area-weighted surface
+        temperatures gives the heat input at each body and surface in W.
+        The reduction requires a thermally connected mesh and independent
+        temperature averages. It describes the steady-state response.
+        Off-diagonal entries are signed coefficients between averages.
+        """
+        from thermca.fem.fe_system import FESystem
+
+        system = FESystem(
+            self._body_mesh,
+            self._surf_meshes,
+            self.init_temp,
+            self._resolve_body_materials(),
+            BODY_SFC_NETWORK,
+            self.temp_dependent,
+            self.name,
+            body_connectivity=getattr(self, '_body_connectivity', None),
+        )
+        return system.lump_cond_matrix
+
     def __hash__(self):
         return id(self)
 
@@ -277,6 +311,15 @@ class FEPartBody:
         """Volume of this body block."""
         mesh = self.part._body_mesh
         return tetras_vol(mesh.points, mesh.cell_blocks[self._idx()])
+
+    def capy(self, temp=None):
+        """Lumped heat capacity in J/K at a uniform body temperature.
+
+        The default temperature is the part's initial temperature.
+        """
+        if temp is None:
+            temp = self.part.init_temp
+        return self.vol() * float(self.matl.vol_capy_interp(temp))
 
 
 @dataclass

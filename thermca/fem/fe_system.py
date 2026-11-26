@@ -11,19 +11,29 @@ import logging
 from numpy import (
     array, linalg, zeros, nonzero, full_like, empty_like, arange, sum as asum, empty,
     hstack, setdiff1d, vstack, full, array_equal, bincount, concatenate, repeat,
-    sort, searchsorted, dtype, intp, ascontiguousarray, lexsort,
+    sort, searchsorted, dtype, intp, asarray, ascontiguousarray, lexsort, abs as aabs,
+    finfo, add,
 )
 # fmt: on
-from scipy.sparse import diags
-from scipy.sparse.linalg import spsolve
+from scipy.sparse import csr_matrix, diags, vstack as sparse_vstack
+from scipy.sparse.csgraph import connected_components
+from scipy.sparse.linalg import splu, spsolve
 
 from thermca.mesh import (
-    Mesh, TRIANGLE, extract_intersecting_plane_faces, tetra_vols, triangles_center,
+    Mesh,
+    TRIANGLE,
+    extract_intersecting_plane_faces,
+    tetra_vols,
+    triangles_center,
 )
 from thermca._utils.func_tools import disk_cache
 from thermca._utils.sparse import to_csr_data_idxs
 from thermca.fem.fe_part import (
-    SFC_TO_SFC, SFC_TO_CENTER_PLANE, _body_materials, _connected_body_vertices,
+    BODY_SFC_NETWORK,
+    SFC_TO_SFC,
+    SFC_TO_CENTER_PLANE,
+    _body_materials,
+    _connected_body_vertices,
 )
 from thermca.static_bcs import TempBC, HeatBC, flatten_bcs
 
@@ -59,6 +69,10 @@ class FESystem:
         C_surf: Output matrix of IO-system to get the mean coupling
             surface temperature
         C_body: Output matrix of IO-system to get the mean body temperature
+        C_body_blocks: Volume-weighted mean temperature per body for STATIC_CONDENSATION
+        lump_body_capys: Initial heat capacities (J/K) in body block order
+        lump_cond_matrix: Body and surface conductance matrix (W/K) for STATIC_CONDENSATION
+        body_surf_contacts: Boolean facet contacts in body and surface block order
     """
 
     def __init__(
@@ -76,10 +90,13 @@ class FESystem:
         self.init_temp = init_temp
         self.matl = matl
         self.surf_names = surf_meshes.block_names
+        self.body_names = tuple(body_mesh.block_names)
         self.name = name
         body_matls = _body_materials(body_mesh.block_names, matl)
         if temp_dependent and any(m._orthotropic_condy is not None for m in body_matls):
-            raise ValueError("Temperature dependent orthotropic material is not supported!")
+            raise ValueError(
+                "Temperature dependent orthotropic material is not supported!"
+            )
 
         (
             body_basis,
@@ -91,7 +108,13 @@ class FESystem:
             surf_areas,
         ) = self._mesh_basis(body_mesh, surf_meshes, body_connectivity)
 
-        self._assemble_body(body_basis, body_mesh.cell_blocks, body_matls, temp_dependent)
+        self._assemble_body(
+            body_basis,
+            body_mesh.cell_blocks,
+            body_matls,
+            temp_dependent,
+            lump_cond_meth == BODY_SFC_NETWORK,
+        )
         if temp_dependent:
             self.update_material_properties(full(dof, init_temp))
 
@@ -117,6 +140,7 @@ class FESystem:
         self.surf_dof_idxs = surf_dof_idxs
         self.surf_areas = surf_areas
 
+        self.lump_cond_matrix = None
         if lump_cond_meth is None:
             surf_conds = full_like(surf_areas, 1e-32)
         elif lump_cond_meth == SFC_TO_SFC:
@@ -124,6 +148,28 @@ class FESystem:
         elif lump_cond_meth == SFC_TO_CENTER_PLANE:
             surf_conds = self.conductance_from_surfaces_to_center(
                 body_mesh, surf_meshes, body_matls, init_temp
+            )
+        elif lump_cond_meth == BODY_SFC_NETWORK:
+            volumes = self._body_node_volumes
+            self.C_body_blocks = diags(1.0 / volumes.sum(axis=1).A1) @ volumes
+            self.lump_cond_matrix = self._conductance_from_body_and_surface_means()
+            body_count = len(self.body_names)
+            # The mesh keeps tetrahedra in body block order. Map both tetrahedra
+            # of each surface facet to their bodies, skipping the -1 exterior side.
+            body_ends = array([len(cells) for cells in body_mesh.cell_blocks]).cumsum()
+            mesh = body_basis.mesh
+            self.body_surf_contacts = zeros(
+                (body_count, len(self.surf_names)), dtype=bool
+            )
+            for surf_idx, name in enumerate(self.surf_names):
+                adjacent_tetras = mesh.f2t[:, mesh.boundaries[name]]
+                adjacent_tetras = adjacent_tetras[adjacent_tetras >= 0]
+                bodies = searchsorted(body_ends, adjacent_tetras, side='right')
+                self.body_surf_contacts[bodies, surf_idx] = True
+            # The existing plot shows one link per surface. Use the magnitude of
+            # its heat flow when all body means are 1 K above all surface means.
+            surf_conds = aabs(
+                self.lump_cond_matrix[body_count:, :body_count].sum(axis=1)
             )
         self.lump_surf_conds = surf_conds
         self.lump_capy = self.M_diag.sum()
@@ -142,7 +188,9 @@ class FESystem:
         # Restore zero row sums so a uniform temperature produces no internal heat flow
         self.L.data[self.L_diag_data_idxs] = -self.L.sum(axis=1).ravel()
 
-    def _assemble_body(self, basis, cell_blocks, body_matls, temp_dependent):
+    def _assemble_body(
+        self, basis, cell_blocks, body_matls, temp_dependent, body_means
+    ):
         @fe.BilinearForm
         def orthotropic_laplace(u, v, w):
             return (
@@ -158,6 +206,25 @@ class FESystem:
         self.Mx_diag = bincount(
             cell_dofs.ravel(), weights=repeat(nodal_volumes, 4), minlength=basis.N
         )
+        block_sizes = array([len(cells) for cells in cell_blocks], dtype=intp)
+        body_starts = hstack((0, block_sizes.cumsum()[:-1]))
+        body_volumes = 4.0 * add.reduceat(nodal_volumes, body_starts)
+        self.lump_body_capys = body_volumes * array(
+            [material.vol_capy_interp(self.init_temp) for material in body_matls]
+        )
+        if body_means or temp_dependent:
+            # Each entry keeps only this body's contribution at a shared FE node.
+            self._body_node_volumes = csr_matrix(
+                (
+                    repeat(nodal_volumes, 4),
+                    (
+                        repeat(arange(len(cell_blocks)), 4 * block_sizes),
+                        cell_dofs.ravel(),
+                    ),
+                ),
+                shape=(len(cell_blocks), basis.N),
+            )
+        self._body_capy_materials = body_matls if temp_dependent else None
         # The combined mesh keeps each body's elements in a contiguous range
         # in block order. Use those ranges to assign each element its material.
         elements_by_material = {}
@@ -175,7 +242,9 @@ class FESystem:
                 material = body_matls[0]
                 self.M_diag = self.Mx_diag * material.vol_capy_interp(self.init_temp)
                 if material._orthotropic_condy is None:
-                    self.L = fe.asm(laplace, basis) * material.condy_interp(self.init_temp)
+                    self.L = fe.asm(laplace, basis) * material.condy_interp(
+                        self.init_temp
+                    )
                 else:
                     kx, ky, kz = material._orthotropic_condy
                     self.L = fe.asm(orthotropic_laplace, basis, kx=kx, ky=ky, kz=kz)
@@ -208,7 +277,9 @@ class FESystem:
                     group_basis = basis
                     volumes = self.Mx_diag
                 else:
-                    elements = concatenate([arange(cells.start, cells.stop) for cells in ranges])
+                    elements = concatenate(
+                        [arange(cells.start, cells.stop) for cells in ranges]
+                    )
                     group_basis = basis.with_elements(elements)
                     volumes = bincount(
                         cell_dofs[elements].ravel(),
@@ -224,8 +295,14 @@ class FESystem:
                 off_diag = coo.row != coo.col
                 nodes = volumes.nonzero()[0]
                 material_data.append(
-                    (material, nodes, volumes[nodes], coo.row[off_diag],
-                     coo.col[off_diag], coo.data[off_diag])
+                    (
+                        material,
+                        nodes,
+                        volumes[nodes],
+                        coo.row[off_diag],
+                        coo.col[off_diag],
+                        coo.data[off_diag],
+                    )
                 )
 
         # Surface films add to these diagonal slots even at nodes where the
@@ -240,9 +317,92 @@ class FESystem:
             diag = arange(basis.N)
             self.L_diag_data_idxs = to_csr_data_idxs(self.L, (diag, diag))
             self._body_material_data = [
-                (material, nodes, volumes, rows, cols, to_csr_data_idxs(self.L, (rows, cols)), lx)
+                (
+                    material,
+                    nodes,
+                    volumes,
+                    rows,
+                    cols,
+                    to_csr_data_idxs(self.L, (rows, cols)),
+                    lx,
+                )
                 for material, nodes, volumes, rows, cols, lx in material_data
             ]
+
+    def body_capacities(self, body_temps=None):
+        """Return heat capacities (J/K) in body block order.
+
+        With temperature-dependent properties, optional temperatures in FE
+        node order are used to integrate each body's volumetric heat capacity.
+        Otherwise the capacities are evaluated at the initial temperature.
+        """
+        if body_temps is None or self._body_capy_materials is None:
+            return self.lump_body_capys.copy()
+        temps = asarray(body_temps)
+        if temps.shape != (self.dof,):
+            raise ValueError("Expected one temperature per FE degree of freedom.")
+        volumes = self._body_node_volumes
+        capacities = empty(len(self.body_names))
+        for idx, material in enumerate(self._body_capy_materials):
+            entries = slice(volumes.indptr[idx], volumes.indptr[idx + 1])
+            capacities[idx] = volumes.data[entries] @ material.vol_capy_interp(
+                temps[volumes.indices[entries]]
+            )
+        return capacities
+
+    def _conductance_from_body_and_surface_means(self):
+        """Compute the steady-state conductance matrix between temperature averages."""
+        # A normalized row measures the mean temperature. Its transpose also
+        # distributes one watt over the same nodes, making the response reciprocal.
+        ports = sparse_vstack(
+            (self.C_body_blocks, csr_matrix(self.C_surf.T)), format='csr'
+        )
+        port_count = ports.shape[0]
+        if port_count > self.dof:
+            raise ValueError(
+                "Body and surface temperature averages must be independent."
+            )
+
+        graph = self.L.copy()
+        graph.eliminate_zeros()
+        if connected_components(graph, directed=False, return_labels=False) != 1:
+            raise ValueError("Static condensation requires a thermally connected mesh.")
+
+        # Ground one FE node to remove the uniform-temperature null mode.
+        # Each right-hand side injects 1 W over one averaging region and
+        # extracts it over the reference region, so temperature differences
+        # are independent of the grounded node.
+        try:
+            solve = splu(self.L[:-1, :-1].tocsc()).solve
+        except RuntimeError as exc:
+            raise ValueError(
+                "Static condensation requires a nonsingular grounded stiffness matrix."
+            ) from exc
+        ports = ports[:, :-1]
+        reference = -ports[-1].toarray().ravel()
+        response = empty((port_count - 1, port_count - 1))
+        for idx in range(port_count - 1):
+            entries = slice(ports.indptr[idx], ports.indptr[idx + 1])
+            rhs = reference.copy()
+            rhs[ports.indices[entries]] += ports.data[entries]
+            means = ports @ solve(rhs)
+            response[:, idx] = means[:-1] - means[-1]
+
+        # The response maps heat input to temperature differences (K/W). Invert
+        # it on the independent ports, then balance the reference row and column
+        # so a uniform temperature needs no heat and all port heat inputs sum to zero.
+        eigenvalues, eigenvectors = linalg.eigh((response + response.T) * 0.5)
+        tolerance = finfo(response.dtype).eps * port_count * aabs(eigenvalues).max()
+        if eigenvalues[0] <= tolerance:
+            raise ValueError(
+                "Body and surface temperature averages must be independent."
+            )
+        reduced = (eigenvectors / eigenvalues) @ eigenvectors.T
+        matrix = empty((port_count, port_count))
+        matrix[:-1, :-1] = reduced
+        matrix[-1, :-1] = matrix[:-1, -1] = -reduced.sum(axis=1)
+        matrix[-1, -1] = reduced.sum()
+        return matrix
 
     @staticmethod
     def _mesh_basis(body_mesh: Mesh, surf_meshes: Mesh, body_connectivity):
@@ -262,14 +422,20 @@ class FESystem:
         # Sort the vertices within each triangle to ignore winding. A structured
         # key compares triples lexicographically without merging coincident points.
         facet_key = dtype([(axis, intp) for axis in ('v0', 'v1', 'v2')])
-        facets = sort(ascontiguousarray(used_verts[fe_mesh.facets.T], dtype=intp), axis=1)
+        facets = sort(
+            ascontiguousarray(used_verts[fe_mesh.facets.T], dtype=intp), axis=1
+        )
         facet_keys = facets.view(facet_key).ravel()
         facet_order = lexsort(facets.T[::-1])
         ordered_keys = facet_keys[facet_order]
         fe_boundaries = {}
         for name, cells in zip(surf_meshes.block_names, surf_meshes.cell_blocks):
             vertices = ascontiguousarray(cells, dtype=intp)
-            if vertices.ndim != 2 or vertices.shape[1] != 3 or (vertices != cells).any():
+            if (
+                vertices.ndim != 2
+                or vertices.shape[1] != 3
+                or (vertices != cells).any()
+            ):
                 raise ValueError(
                     f"Surface {name!r} must contain triangles with integer vertex indices."
                 )

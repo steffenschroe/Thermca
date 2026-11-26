@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Optional
 from numpy import (
     zeros, logical_and, nonzero, where, pi,inf, mean, sum as asum, min as amin, add,
     max as amax, abs as aabs, int64, array, vstack, hstack, column_stack, sqrt, arange,
-    full, errstate, isinf, isfinite, minimum, maximum, tril, setdiff1d, unique, divide
+    full, errstate, isinf, isfinite, minimum, maximum, triu, setdiff1d, unique, divide,
+    finfo,
 )
 # fmt: on
 
@@ -19,7 +20,7 @@ from thermca.plot import primitives as pp
 # fmt: off
 from thermca.plot.primitives import (
     AXES, DEFAULT, color_themes, CAPY, HEAT, COND, CONN, TEMP, LUMP_NODE_IDX, COLOR_BAR,
-    HEAT_SRC, VOL, AREA, EDGE
+    HEAT_SRC, VOL, AREA, EDGE, NAME
 )
 # fmt: on
 from thermca.plot.model import elements
@@ -186,11 +187,65 @@ def _get_net_para_idxs(res):
     )
 
 
+def _get_fe_part_dat(fe_parts, fe_syss):
+    """Collect capacity spheres and signed conductance links for the result plot."""
+    capys, capy_posns, capy_names = [], [], []
+    link_posns, link_conns, conds, surface_idxs = [], [], [], []
+    node_offset = surface_offset = 0
+    for part, system in zip(fe_parts, fe_syss):
+        surf_posns = array([s._net_dat.posn + s._net_dat.dock_lctn for s in part.surf])
+        matrix = system.lump_cond_matrix
+        if matrix is None:
+            body_posns = array([part._net_dat.posn + part._net_dat.dock_lctn])
+            capys.append(array([system.lump_capy]))
+            capy_names.append(None)  # This sphere represents the whole part.
+            cols = arange(len(part.surf)) + 1
+            rows = zeros(len(cols), dtype=int64)
+            conds.append(system.lump_surf_conds)
+        else:
+            points = part._body_mesh.points
+            # The mean weights use FE node order. Pick the tetrahedron center
+            # nearest each volume centroid to keep spheres inside their bodies,
+            # including shells whose volume centroid can lie in another body.
+            centroids = system.C_body_blocks @ points[system.dof_to_vert_idx]
+            body_posns = []
+            for centroid, cells in zip(centroids, part._body_mesh.cell_blocks):
+                cell_centers = points[cells].mean(axis=1)
+                distances_sq = ((cell_centers - centroid)**2).sum(axis=1)
+                body_posns.append(cell_centers[distances_sq.argmin()])
+            body_posns = array(body_posns) + part._net_dat.posn
+            capys.append(system.lump_body_capys)
+            capy_names.extend(system.body_names)
+            # Visit each body pair once and omit surface-to-surface entries.
+            # Condensation also gives indirect body-to-surface coefficients;
+            # draw those links only where the surface has a facet on the body.
+            body_count = len(body_posns)
+            tolerance = finfo(matrix.dtype).eps * len(matrix) * aabs(matrix).max()
+            links = triu(aabs(matrix), 1)[:body_count] > tolerance
+            links[:, body_count:] &= system.body_surf_contacts
+            rows, cols = nonzero(links)
+            # A positive off-diagonal matrix term corresponds to a negative link.
+            conds.append(-matrix[rows, cols])
+
+        body_count = len(body_posns)
+        capy_posns.append(body_posns)
+        link_posns.append(vstack((body_posns, surf_posns)))
+        link_conns.append(column_stack((rows, cols)) + node_offset)
+        surface_idxs.append(where(cols >= body_count, cols - body_count + surface_offset, -1))
+        node_offset += body_count + len(surf_posns)
+        surface_offset += len(surf_posns)
+
+    return (
+        hstack(capys), vstack(capy_posns), capy_names, vstack(link_posns),
+        vstack(link_conns), hstack(conds), hstack(surface_idxs),
+    )
+
+
 def _calc_para_scale_dat(
     res: ResultData,
     fe_parts,
     part_capys,
-    part_sfc_conds,
+    part_conds,
     lp_parts,
     lp_conds,
     lp_heats,
@@ -304,7 +359,7 @@ def _calc_para_scale_dat(
         conds_sum[ti] = (
             sum(cond_sym[cond_inf_mask])
             + sum(res.net_conds.gather(*conds_asym_idx[ti], time_index=ti))
-            + sum(sum(conds) for conds in part_sfc_conds)
+            + sum(part_conds)
             + sum(lp_cond)
         )
         # Heat transport not considered in heat flow symbols
@@ -396,8 +451,8 @@ def params(
             cross-sectional area of the symbols
         hide: plot objects to hide, the following are valid:
             CAPY, HEAT, COND, CONN, LUMP_NODE_IDX,
-            COLOR_BAR, HEAT_SRC, TEMP as well as NAME, EDGE and AXES
-            if the elements are drawn
+            COLOR_BAR, HEAT_SRC, TEMP and NAME. EDGE and AXES apply
+            if the elements are drawn. NAME also hides FE body labels.
         dpi: Screen resolution in dots per inch
         draw_2d: View of x-y-plane with parallel projection
         draw_elements: Specifies, if the surfaces of the elements are
@@ -406,6 +461,8 @@ def params(
             BRIGHT with white background
         colored_sfcs: Draws lumped Part conductances in colors that
             match the colors of the element surfaces.
+            Negative static-condensation coefficients appear in purple
+            and cylinder size shows their magnitude.
         plotter: PyVista plotter to draw in; if None a new plotter will
             be created
     Returns:
@@ -587,8 +644,12 @@ def params(
     fe_parts = net._fe_parts
     fe_ios = [net.fe_part_to_io[part] for part in fe_parts]
     fe_syss = [io.fe_sys for io in fe_ios]
-    fe_capys = array([fe_sys.lump_capy for fe_sys in fe_syss])
-    fe_surf_conds = [fe_sys.lump_surf_conds for fe_sys in fe_syss]
+    if fe_parts:
+        (fe_capys, part_capy_posns, part_capy_names, part_link_posns, part_link_conns,
+         part_conds, part_surface_idxs) = _get_fe_part_dat(fe_parts, fe_syss)
+        part_cond_magnitudes = aabs(part_conds)
+    else:
+        fe_capys = part_cond_magnitudes = array([])
 
     (
         capys_inf_scale,
@@ -607,7 +668,7 @@ def params(
         res_data,
         fe_parts,
         fe_capys,
-        fe_surf_conds,
+        part_cond_magnitudes,
         lp_parts,
         lp_conds,
         lp_heats,
@@ -656,31 +717,6 @@ def params(
             f"'geo_scale_type' argument {geo_scale_type} is not supported!"
         )
 
-    # FEParts
-    if fe_parts:
-        part_capy_posns = []
-        part_link_posns = []
-        part_link_conns = []
-        part_conds_colors = []
-        start_idx = 0
-        for part in fe_parts:
-            part_dock = part._net_dat.posn + part._net_dat.dock_lctn
-            part_capy_posns.append(part_dock)
-            for i, surf in enumerate(part.surf):
-                idx = start_idx + i
-                part_link_posns.append(part_dock)
-                surf_dock = surf._net_dat.posn + surf._net_dat.dock_lctn
-                part_link_posns.append(surf_dock)
-                part_link_conns.append((idx * 2, idx * 2 + 1))
-                color = pp.tab10_colors[idx % len(pp.tab10_colors)]
-                part_conds_colors.append(color)
-            start_idx += i + 1
-
-        part_capy_posns = array(part_capy_posns)
-        part_link_posns = array(part_link_posns)
-        part_link_conns = array(part_link_conns, dtype=int64)
-        part_conds = hstack(fe_surf_conds)  # array(part_conds).ravel()
-
     # Colored capacity spheres
     capy_rad = zeros(len(res_data.net_capys[0]))
     capy_rad[capy_ord_idx] = calc_capy_rad(net_capy[capy_ord_idx] * capy_scale)
@@ -700,27 +736,27 @@ def params(
 
         # FEParts
         if fe_parts:
+            part_capy_rad = calc_capy_rad(fe_capys * capy_scale)
             capy_sphere_posn.append(part_capy_posns)
-            capy_sphere_rad.append(
-                array([calc_capy_rad(capy * capy_scale) for capy in fe_capys])
-            )
-            # Temperature for now as mean surface temperatures
+            capy_sphere_rad.append(part_capy_rad)
+            # Use the same body averages as the static condensation. For MOR,
+            # reconstruct the selected FE temperature field before averaging.
             view = res_data.io_temps.ravel().view(dtype=res_data.io_temp_dt)
             fe_part_capy_temps = []
             for fe_io in fe_ios:
                 if isinstance(fe_io, FFEIO):
                     ffe_io = fe_io
-                    temps = view['ffe'][str(net._ffe_ios.index(ffe_io))]
+                    temps = view['ffe'][str(net._ffe_ios.index(ffe_io))][ti]
                 else:
                     mor_io = fe_io
-                    temps = view[:]['mor'][str(net._mor_ios.index(mor_io))]
-                    s = temps.shape
-                    temps = temps.reshape(s[0], s[1] * s[2])
-                    temps = hstack(mor_io.VT1) @ temps.T + mor_io.ref_temp
-                    temps = temps.T
-                mean_temps = fe_io.fe_sys.C_body @ temps.T
-                fe_part_capy_temps.append(mean_temps[ti])
-            capy_sphere_temp.append(array(fe_part_capy_temps))
+                    temps = view['mor'][str(net._mor_ios.index(mor_io))][ti]
+                    temps = hstack(mor_io.VT1) @ temps.ravel() + mor_io.ref_temp
+                system = fe_io.fe_sys
+                if system.lump_cond_matrix is None:
+                    fe_part_capy_temps.append([system.C_body @ temps])
+                else:
+                    fe_part_capy_temps.append(system.C_body_blocks @ temps)
+            capy_sphere_temp.append(hstack(fe_part_capy_temps))
 
         # LPParts
         if lp_parts:
@@ -769,6 +805,19 @@ def params(
                 clr_theme['temp_clamp'],
                 thick_line * 3,
                 plotter=plotter,
+            )
+        if fe_parts and NAME not in hide:
+            body_idxs = [i for i, name in enumerate(part_capy_names) if name is not None]
+            label_posns = part_capy_posns[body_idxs]
+            # Y points up in the default view. Allow a gap below each sphere's rim.
+            label_posns[:, 1] -= 1.2 * part_capy_rad[body_idxs]
+            pp.labels(
+                label_posns,
+                [part_capy_names[i] for i in body_idxs],
+                clr_theme['body_text'],
+                clr_theme['text_bg'],
+                font_size,
+                plotter,
             )
         # Temperature clamping
         pp.glowing_temp_clamping(
@@ -970,7 +1019,7 @@ def params(
                 plotter=plotter,
             )
 
-    if fe_parts:
+    if fe_parts and len(part_link_conns):
         conn_pts = part_link_posns[part_link_conns]
         pcond_dirn = conn_pts[:, 1] - conn_pts[:, 0]
         # When points overlay each other --> dirn. == [0, 0, 0]
@@ -978,7 +1027,7 @@ def params(
         pcond_dirn[(pcond_dirn == 0.0).all(axis=1), :] = array([1e-15, 0.0, 0.0])
         conn_lgth = sqrt((pcond_dirn * pcond_dirn).sum(axis=1))  # node-node direction
         part_cond_dirn = pcond_dirn / conn_lgth[:, None]
-        part_cond_rad = calc_cond_rad(part_conds * cond_scale)
+        part_cond_rad = calc_cond_rad(part_cond_magnitudes * cond_scale)
         part_cond_lgth = 3 * part_cond_rad
         part_cond_posn = (
             conn_pts[:, 0]
@@ -995,13 +1044,21 @@ def params(
             plotter=plotter,
         )
         if COND not in hide:
-            if colored_sfcs:
+            negative = part_conds < 0.0
+            if colored_sfcs or negative.any():
+                colors = full((len(part_conds), 3), clr_theme['cond_cyl'])
+                if colored_sfcs:
+                    surface_links = part_surface_idxs >= 0
+                    colors[surface_links] = array(pp.tab10_colors)[
+                        part_surface_idxs[surface_links] % len(pp.tab10_colors)
+                    ]
+                colors[negative] = (0.63, 0.18, 0.60)
                 pp.colored_cond_cylinders(
                     part_cond_posn,
                     part_cond_rad,
                     part_cond_lgth,
                     part_cond_dirn,
-                    array(part_conds_colors),
+                    colors,
                     opacity=1.0,
                     plotter=plotter,
                 )

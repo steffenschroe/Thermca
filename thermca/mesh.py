@@ -641,7 +641,7 @@ class Mesh:
 
 if __name__ == "__main__":
     mesh = Mesh.read(
-        "/Users/schroeder/Thermca/docs/examples/egg.msh"
+        pathlib.Path(__file__).resolve().parents[1] / "docs/examples/data/egg.msh"
     )
     mesh.plot().show()
     print(mesh)
