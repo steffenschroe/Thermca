@@ -94,6 +94,9 @@ References
     RESOURCES RESEARCH, 1990
 ..  [Buc78] Buchman, K. Jungnickel, G., 1978. Wärmeübertragung an Be-
     und Verarbeitungsmaschinen
+..  [Chu75] Churchill, S.W., Chu, H.H.S., 1975. Correlating equations
+    for laminar and turbulent free convection from a horizontal
+    cylinder. International Journal of Heat and Mass Transfer, 18(9)
 ..  [Jun00] Jungnickel, G., 2000. Simulation des thermischen Verhaltens
     von Werkzeugmaschinen. Schriftenreihe des Lehrstuhls für
     Werkzeugmaschinen, TU Dresden
