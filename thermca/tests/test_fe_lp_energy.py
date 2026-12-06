@@ -13,7 +13,7 @@ def test_closed_fe_lp_system_conserves_energy(conductance, variable, material_va
         block = Cube(width_div=2)
         Surf(name='contact', faces=[block.face.top, block.face.left])
     with Model() as model:
-        fe = FEPart(mesh=mesh, matl=material, init_temp=100., lump_cond_meth=None, name='fe')
+        fe = FEPart(mesh=mesh, matl=material, init_temp=100., name='fe')
         lp_material = Solid(condy=[[0., 100.], [1., 3.]], dens=1., spec_heat=1.) if material_variable else material
         lp = LPPart(asm=assembly, matl=lp_material, init_temp=0., name='lp', temp_dependent=material_variable)
         value = (lambda a, b, m: conductance * (1. + a / 100.)) if variable else conductance

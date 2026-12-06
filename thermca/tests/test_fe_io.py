@@ -22,7 +22,7 @@ def test_film_on_insulating_body_uses_correct_nodes(temp_dependent):
         bodies, surface, init_temp=20.,
         matl={'insulator': Solid(condy=0., dens=2., spec_heat=3.),
               'conductor': Solid(condy=1., dens=1., spec_heat=2.)},
-        lump_cond_meth=None, temp_dependent=temp_dependent,
+        temp_dependent=temp_dependent,
     )
     io = FFEIO(
         system, films=np.array([2.]), film_surf_idxs=np.array([0]),
@@ -48,7 +48,6 @@ def test_film_terms_follow_temperature_dependent_capacity(property_name, nonunif
         mesh.extract_type('triangle'),
         init_temp=0.0,
         matl=Solid(**properties),
-        lump_cond_meth=None,
         temp_dependent=True,
     )
     surface_indices = np.array([0, 1])

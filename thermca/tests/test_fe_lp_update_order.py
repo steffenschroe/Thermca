@@ -11,7 +11,7 @@ from thermca.tests.test_mesh import mesh
 def test_fe_input_uses_solved_stationary_temperature(monkeypatch, mor_dof):
     with Model() as model:
         fe = FEPart(mesh=mesh, matl=Solid(condy=1., dens=1., spec_heat=1.),
-                    init_temp=100., lump_cond_meth=None, name='fe', mor_dof=mor_dof)
+                    init_temp=100., name='fe', mor_dof=mor_dof)
         stat = StatNode()
         ambient = BoundNode(temp=0.)
         CondLink(fe.surf.bottom, stat, cond=1.)
@@ -57,7 +57,7 @@ def test_variable_fe_lp_interface_balances_heat(monkeypatch, mor_dof):
         Surf(name='contact', faces=[block.face.top, block.face.left])
     with Model() as model:
         fe = FEPart(mesh=mesh, matl=Solid(condy=1., dens=1., spec_heat=1.),
-                    init_temp=100., lump_cond_meth=None, name='fe', mor_dof=mor_dof)
+                    init_temp=100., name='fe', mor_dof=mor_dof)
         lp = LPPart(asm=asm, matl=Solid(condy=[[0., 100.], [1., 3.]], dens=1., spec_heat=1.),
                     temp_dependent=True)
         CondLink(fe.surf.bottom, lp.surf.contact, cond=lambda a, b, m: 1.+a/100.)
@@ -85,7 +85,7 @@ def test_fe_conductance_tracks_multiple_lp_updates():
         Surf(name='contact', faces=[block.face.top, block.face.left])
     with Model() as model:
         fe = FEPart(mesh=mesh, matl=Solid(condy=1., dens=1., spec_heat=1.),
-                    lump_cond_meth=None, name='fe')
+                    name='fe')
         lp = LPPart(asm=asm, matl=Solid(condy=[[0., 100.], [1., 3.]],
                                        dens=1., spec_heat=1.), temp_dependent=True)
         CondLink(fe.surf.bottom, lp.surf.contact, cond=lambda a, b, m: 1.)

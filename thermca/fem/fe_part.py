@@ -21,12 +21,6 @@ from thermca.mesh import (
 from thermca.materials import Solid
 from thermca.baseelements import ModelElement, NetDat, check_name
 
-# Method to calculate lumped conductance parameters for visualisation
-SFC_TO_CENTER_PLANE = 'surf_to_center_plane'
-SFC_TO_SFC = 'surf_to_surf'
-BODY_SFC_NETWORK = 'static_condensation'
-
-
 def _body_materials(body_names, matl):
     """Resolve materials in tetrahedron block order."""
     if isinstance(matl, Solid):
@@ -107,6 +101,9 @@ def _body_tuple_type(body_names):
 class FEPart(ModelElement):
     """Finite element model of solid part
 
+    See ``lumped_conductance()`` for the steady-state body and surface
+    network used in result plots.
+
     Args:
         mesh: Mesh with one or more tetrahedron body blocks and at
             least one triangle surface block. All tetrahedrons must form
@@ -135,38 +132,6 @@ class FEPart(ModelElement):
             best accuracy, the temperatures should stay near this
             temperature during the simulation. If None, 'init_temp' is
             chosen.
-        lump_cond_meth: Selects how to calculate lumped conductances
-            in W/K using material properties at ``init_temp``. These
-            estimates are used for plotting. The full FE simulation
-            uses its assembled conductance matrix.
-
-            - ``BODY_SFC_NETWORK`` (default) uses static condensation to
-              relate volume-weighted body and area-weighted surface
-              temperatures to steady-state heat inputs. It requires a
-              thermally connected mesh and independent temperature
-              averages. Each plotted link shows the effective
-              conductance with zero net heat input at all other nodes.
-              Use ``lumped_conductance()`` for simultaneous heating or
-              cooling at multiple locations.
-            - ``SFC_TO_SFC`` fits a resistance star for each body
-              using its coupling surfaces and shared interfaces. Each
-              measurement applies equal and opposite heat loads to two
-              patches and uses the difference of their area-weighted
-              temperatures. The fit approximates each measured
-              resistance as the sum of two star arms. For a link
-              between bodies, the two interface arms are combined in
-              series. An underdetermined fit omits the body's links.
-              A nonpositive fitted resistance omits the affected link.
-              Both cases emit a warning.
-            - ``SFC_TO_CENTER_PLANE`` measures conduction between a body
-              center cut and a touching coupling surface, or between the
-              center cuts of two bodies sharing facets. For each link,
-              the cuts follow mesh facets near planes normal to the
-              line between the endpoint centers. Empty or overlapping
-              cuts emit a warning and omit the link. Use this method
-              when the reference is a physical center plane. Accuracy
-              depends on mesh alignment.
-            - ``None`` skips the lumped conductance calculation.
         temp_dependent: Switch for temperature dependent material
             behavior; If the model has reduced DOF, temperature
             dependent material is not supported.
@@ -186,7 +151,6 @@ class FEPart(ModelElement):
     posn: tuple[float, float, float] = (0.0, 0.0, 0.0)
     mor_dof: Optional[int] = None
     mor_ref_temp: Optional[float] = None
-    lump_cond_meth: str | None = BODY_SFC_NETWORK
     temp_dependent: bool = False
     body: NamedTuple[FEPartBody] = field(init=False)
     surf: NamedTuple[FEPartSurf] = field(init=False)
@@ -217,16 +181,6 @@ class FEPart(ModelElement):
         self._resolve_body_materials()
         tetras = vstack(self._body_mesh.cell_blocks)
         self._body_connectivity = (tetras, _connected_body_vertices(tetras))
-
-        if self.lump_cond_meth not in (
-            None,
-            SFC_TO_SFC,
-            SFC_TO_CENTER_PLANE,
-            BODY_SFC_NETWORK,
-        ):
-            raise Exception(
-                f"Given lumped_cond_meth '{self.lump_cond_meth}' is not supported!"
-            )
 
         self.init_temp = float(self.init_temp)
 
@@ -274,32 +228,34 @@ class FEPart(ModelElement):
         """Volume of the part"""
         return sum(body.vol() for body in self.body)
 
-    def lumped_conductance(self, *, method=BODY_SFC_NETWORK):
-        """Compute the conductance matrix in W/K at init_temp.
+    def lumped_conductance(self):
+        """Return the steady-state conductance matrix at init_temp.
 
-        Rows and columns follow the order in self.body, then self.surf.
-        For ``BODY_SFC_NETWORK``, the matrix maps body and surface
-        mean temperatures to steady-state heat inputs in W. The plot
-        shows effective two-node conductances with other nodes floating.
+        Static condensation relates volume-weighted body temperatures
+        and area-weighted surface temperatures to heat inputs. Matrix
+        rows and columns follow body order, then surface order. The
+        matrix has units of W/K and maps temperatures to watts for
+        simultaneous heating or cooling at multiple locations.
 
-        For ``SFC_TO_SFC`` and ``SFC_TO_CENTER_PLANE``, negate an
-        off-diagonal entry to get the fitted or measured conductance.
-        Omitted links have a zero entry.
+        The result plot shows effective pair conductances, with zero
+        net heat input at every other node. The reduction requires a
+        thermally connected mesh and independent temperature averages.
+        If the reduction is unavailable, this method raises ValueError
+        and the result plot warns and omits the conductance links.
         """
         from thermca.fem.fe_system import FESystem
 
-        if method not in (BODY_SFC_NETWORK, SFC_TO_CENTER_PLANE, SFC_TO_SFC):
-            raise ValueError("A body-level conductance method is required.")
         system = FESystem(
             self._body_mesh,
             self._surf_meshes,
             self.init_temp,
             self._resolve_body_materials(),
-            method,
             self.temp_dependent,
             self.name,
             body_connectivity=getattr(self, '_body_connectivity', None),
         )
+        if system.lump_cond_error is not None:
+            raise ValueError(system.lump_cond_error)
         return system.lump_cond_matrix
 
     def __hash__(self):

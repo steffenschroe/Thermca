@@ -215,7 +215,6 @@ class Network:
                 part._surf_meshes,
                 part.init_temp,
                 part._resolve_body_materials(),
-                part.lump_cond_meth,
                 part.temp_dependent,
                 part.name,
                 body_connectivity=getattr(part, '_body_connectivity', None),

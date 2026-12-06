@@ -25,7 +25,6 @@ def test_stationary_solution_with_heat_and_film_bcs():
         surf_meshes=cuboid_mesh.extract_type('triangle'),
         init_temp=20.0,
         matl=steel,
-        lump_cond_meth=None,
         temp_dependent=False,
     )
     bcs = [
@@ -57,7 +56,6 @@ def test_stationary_solution_with_heat_and_temp_bcs():
         surf_meshes=cuboid_mesh.extract_type('triangle'),
         init_temp=0.0,
         matl=matl,
-        lump_cond_meth=None,
         temp_dependent=False,
     )
     bcs = [HeatBC(Surf('left'), 1.0), TempBC(Surf('right'), temp=0.0)]
@@ -100,7 +98,6 @@ def test_stationary_solution_of_asymmetrical_heat_flow_in_hollow_cylinder():
         surf_meshes=cyl_mesh.extract_type('triangle'),
         init_temp=0.0,
         matl=test_matl,
-        lump_cond_meth=None,
         temp_dependent=False,
     )
 
@@ -162,7 +159,6 @@ def test_stationary_solution_with_orthotropic_material():
         surf_meshes=cuboid_mesh.extract_type('triangle'),
         init_temp=0.0,
         matl=matl,
-        lump_cond_meth=None,
         temp_dependent=False,
     )
     # X direction left to right

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from math import tau
+from warnings import warn
 from typing import TYPE_CHECKING, Optional
 
 # fmt: off
@@ -194,37 +195,28 @@ def _get_fe_part_dat(fe_parts, fe_syss):
     node_offset = surface_offset = 0
     for part, system in zip(fe_parts, fe_syss):
         surf_posns = array([s._net_dat.posn + s._net_dat.dock_lctn for s in part.surf])
-        matrix = system.lump_cond_matrix
-        if matrix is None:
-            body_posns = array([part._net_dat.posn + part._net_dat.dock_lctn])
-            capys.append(array([system.lump_capy]))
-            capy_names.append(None)  # This sphere represents the whole part.
-            cols = arange(len(part.surf)) + 1
-            rows = zeros(len(cols), dtype=int64)
-            conds.append(system.lump_surf_conds)
+        points = part._body_mesh.points
+        # The mean weights use FE node order. Pick the tetrahedron center
+        # nearest each volume centroid to keep spheres inside their bodies,
+        # including shells whose volume centroid can lie in another body.
+        centroids = system.C_body_blocks @ points[system.dof_to_vert_idx]
+        body_posns = []
+        for centroid, cells in zip(centroids, part._body_mesh.cell_blocks):
+            cell_centers = points[cells].mean(axis=1)
+            distances_sq = ((cell_centers - centroid)**2).sum(axis=1)
+            body_posns.append(cell_centers[distances_sq.argmin()])
+        body_posns = array(body_posns) + part._net_dat.posn
+        capys.append(system.lump_body_capys)
+        capy_names.extend(system.body_names)
+        values = system.lump_link_conductances
+        if values is None:
+            warn(f"FEPart {part.name!r} conductance links omitted. {system.lump_cond_error}")
+            rows = cols = array([], dtype=int64)
+            conds.append(array([]))
         else:
-            points = part._body_mesh.points
-            # The mean weights use FE node order. Pick the tetrahedron center
-            # nearest each volume centroid to keep spheres inside their bodies,
-            # including shells whose volume centroid can lie in another body.
-            centroids = system.C_body_blocks @ points[system.dof_to_vert_idx]
-            body_posns = []
-            for centroid, cells in zip(centroids, part._body_mesh.cell_blocks):
-                cell_centers = points[cells].mean(axis=1)
-                distances_sq = ((cell_centers - centroid)**2).sum(axis=1)
-                body_posns.append(cell_centers[distances_sq.argmin()])
-            body_posns = array(body_posns) + part._net_dat.posn
-            capys.append(system.lump_body_capys)
-            capy_names.extend(system.body_names)
-            # Visit each body pair once and omit surface-to-surface entries.
-            # Effective conductances include indirect paths through the network.
-            # Draw a body-to-surface link only where the surface has a facet on the body.
+            # Visit each body pair once. Draw body-to-surface links only
+            # where the surface has a facet on the body.
             body_count = len(body_posns)
-            # The center-plane matrix stores negative off-diagonal entries.
-            # Floating-node conductances are already positive pair values.
-            values = system.lump_link_conductances
-            if values is None:
-                values = -matrix
             tolerance = finfo(values.dtype).eps * len(values) * aabs(values).max()
             links = triu(values, 1)[:body_count] > tolerance
             links[:, body_count:] &= system.body_surf_contacts
@@ -377,7 +369,8 @@ def _calc_para_scale_dat(
         capys[ti] = symbol_volus[ti] / 3.0 / capys_sum[ti]
         if heats_sum[ti] != 0.0:
             heats[ti] = capys_sum[ti] / heats_sum[ti] * capys[ti]
-        conds[ti] = capys_sum[ti] / conds_sum[ti] * capys[ti]
+        if conds_sum[ti] != 0.0:
+            conds[ti] = capys_sum[ti] / conds_sum[ti] * capys[ti]
         # Time constants
         if capys_ord_idx[ti].size != 0:
             time_consts_inf[ti] = mean(time_const_glob[capys_ord_idx[ti]])
@@ -399,7 +392,8 @@ def _calc_para_scale_dat(
         heat_glob = mean_capy_sum / mean_heats_sum * capy_glob
     else:
         heat_glob = 0.0
-    cond_glob = mean_capy_sum / mean(conds_sum) * capy_glob
+    mean_conds_sum = mean(conds_sum)
+    cond_glob = mean_capy_sum / mean_conds_sum * capy_glob if mean_conds_sum else 0.0
 
     time_const_inf_glob = mean(time_consts_inf)
     # TODO: include parts into time_const_glob, time_const_glob deactivated for now
@@ -756,10 +750,7 @@ def params(
                     temps = view['mor'][str(net._mor_ios.index(mor_io))][ti]
                     temps = hstack(mor_io.VT1) @ temps.ravel() + mor_io.ref_temp
                 system = fe_io.fe_sys
-                if system.lump_cond_matrix is None:
-                    fe_part_capy_temps.append([system.C_body @ temps])
-                else:
-                    fe_part_capy_temps.append(system.C_body_blocks @ temps)
+                fe_part_capy_temps.append(system.C_body_blocks @ temps)
             capy_sphere_temp.append(hstack(fe_part_capy_temps))
 
         # LPParts

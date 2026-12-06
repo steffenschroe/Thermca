@@ -99,7 +99,7 @@ def test_lp_joint_conserves_enthalpy_with_changing_properties(method):
 def test_nonlinear_stationary_temperature_and_coefficient_agree(method):
     with Model() as model:
         fe = FEPart(mesh=mesh, matl=material(), temp_dependent=True,
-                    init_temp=100., lump_cond_meth=None, name='fe')
+                    init_temp=100., name='fe')
         stat = StatNode()
         bound = BoundNode(temp=0.)
         joint = CondLink(fe.surf.bottom, stat, cond=lambda a, b, m: 1.+b/100.)
@@ -126,7 +126,7 @@ def test_nonconvergent_stationary_heat_source_raises():
 def test_saved_heat_uses_each_states_material_and_film(reverse):
     with Model() as model:
         fe = FEPart(mesh=mesh, matl=material(), temp_dependent=True,
-                    init_temp=90., lump_cond_meth=None, name='fe')
+                    init_temp=90., name='fe')
         lp = LPPart(asm=assembly(), matl=material(), temp_dependent=True)
         ends = (lp.surf.contact, fe.surf.bottom) if reverse else (fe.surf.bottom, lp.surf.contact)
         link = FilmLink(*ends, film=lambda a, b, m: 1.+(a+b)/200.)

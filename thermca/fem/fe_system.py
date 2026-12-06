@@ -1,33 +1,25 @@
 """Creates executable finite element systems from meshed parts"""
 
-from warnings import warn
 import os
-from itertools import combinations
 from typing import Iterable
 from dataclasses import dataclass
 import logging
 
 # fmt: off
 from numpy import (
-    array, linalg, zeros, nonzero, full_like, empty_like, arange, sum as asum, empty,
+    array, linalg, zeros, nonzero, empty_like, arange, sum as asum, empty,
     hstack, setdiff1d, vstack, full, array_equal, bincount, concatenate, repeat,
     sort, searchsorted, dtype, intp, asarray, ascontiguousarray, lexsort, abs as aabs,
-    finfo, add, unique, intersect1d, isin, divide,
+    finfo, add, divide,
 )
 # fmt: on
 from scipy.sparse import csr_matrix, diags, vstack as sparse_vstack
 from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import splu, spsolve
 
-from thermca.mesh import (
-    Mesh,
-    triangles_center,
-)
+from thermca.mesh import Mesh
 from thermca._utils.sparse import to_csr_data_idxs
 from thermca.fem.fe_part import (
-    BODY_SFC_NETWORK,
-    SFC_TO_SFC,
-    SFC_TO_CENTER_PLANE,
     _body_materials,
     _connected_body_vertices,
 )
@@ -52,6 +44,10 @@ class Surf:
     name: str
 
 
+class _CondensationError(ValueError):
+    pass
+
+
 class FESystem:
     """Creates a FEM system from part meshes
 
@@ -65,7 +61,6 @@ class FESystem:
         init_temp: Initial temperature
         matl: One material for all bodies, a sequence in body block order,
             or a mapping from body names to materials
-        lump_cond_meth: Method to calculate lumped parameters
         temp_dependent: Temperature dependent material
         name: Name for debugging
         body_connectivity: Optional connectivity already validated by FEPart
@@ -74,10 +69,10 @@ class FESystem:
         C_surf: Output matrix of IO-system to get the mean coupling
             surface temperature
         C_body: Output matrix of IO-system to get the mean body temperature
-        C_body_blocks: Volume-weighted mean temperatures for the body-level methods
+        C_body_blocks: Volume-weighted mean temperatures
         lump_body_capys: Initial heat capacities (J/K) in body block order
-        lump_cond_matrix: Body and surface conductance matrix (W/K) for the body-level methods
-        lump_link_conductances: Floating-node pair conductances (W/K) for BODY_SFC_NETWORK
+        lump_cond_matrix: Body and surface conductance matrix (W/K)
+        lump_link_conductances: Floating-node pair conductances (W/K)
         body_surf_contacts: Boolean facet contacts in body and surface block order
     """
 
@@ -87,7 +82,6 @@ class FESystem:
         surf_meshes: Mesh,
         init_temp,
         matl,
-        lump_cond_meth,
         temp_dependent,
         name: str = '',
         *,
@@ -114,13 +108,7 @@ class FESystem:
             surf_areas,
         ) = self._mesh_basis(body_mesh, surf_meshes, body_connectivity)
 
-        self._assemble_body(
-            body_basis,
-            body_mesh.cell_blocks,
-            body_matls,
-            temp_dependent,
-            lump_cond_meth in (BODY_SFC_NETWORK, SFC_TO_CENTER_PLANE, SFC_TO_SFC),
-        )
+        self._assemble_body(body_basis, body_mesh.cell_blocks, body_matls, temp_dependent)
         if temp_dependent:
             self.update_material_properties(full(dof, init_temp))
 
@@ -146,44 +134,27 @@ class FESystem:
         self.surf_dof_idxs = surf_dof_idxs
         self.surf_areas = surf_areas
 
+        volumes = self._body_node_volumes
+        self.C_body_blocks = diags(1.0 / volumes.sum(axis=1).A1) @ volumes
+        mesh = body_basis.mesh
+        # A surface facet can touch two bodies. The exterior side has index -1.
+        body_count = len(self.body_names)
+        body_ends = array([len(cells) for cells in body_mesh.cell_blocks]).cumsum()
+        self.body_surf_contacts = zeros((body_count, len(self.surf_names)), dtype=bool)
+        for surf_idx, name in enumerate(self.surf_names):
+            adjacent = mesh.f2t[:, mesh.boundaries[name]]
+            bodies = searchsorted(body_ends, adjacent[adjacent >= 0], side='right')
+            self.body_surf_contacts[bodies, surf_idx] = True
+
         self.lump_cond_matrix = None
         self.lump_link_conductances = None
-        if lump_cond_meth in (BODY_SFC_NETWORK, SFC_TO_CENTER_PLANE, SFC_TO_SFC):
-            volumes = self._body_node_volumes
-            self.C_body_blocks = diags(1.0 / volumes.sum(axis=1).A1) @ volumes
-            mesh = body_basis.mesh
-            # A surface facet can touch two bodies. The exterior side has index -1.
-            body_count = len(self.body_names)
-            body_ends = array([len(cells) for cells in body_mesh.cell_blocks]).cumsum()
-            element_bodies = repeat(arange(body_count), [len(c) for c in body_mesh.cell_blocks])
-            facet_bodies = full(mesh.f2t.shape, -1, dtype=intp)
-            valid = mesh.f2t >= 0
-            facet_bodies[valid] = element_bodies[mesh.f2t[valid]]
-            self.body_surf_contacts = zeros((body_count, len(self.surf_names)), dtype=bool)
-            for surf_idx, name in enumerate(self.surf_names):
-                adjacent = facet_bodies[:, mesh.boundaries[name]]
-                self.body_surf_contacts[adjacent[adjacent >= 0], surf_idx] = True
-
-        if lump_cond_meth is None:
-            surf_conds = full_like(surf_areas, 1e-32)
-        elif lump_cond_meth == SFC_TO_SFC:
-            self.lump_cond_matrix = self._surface_to_surface_conductances(
-                body_basis, body_matls, body_ends, facet_bodies
-            )
-            surf_conds = -self.lump_cond_matrix[body_count:, :body_count].sum(axis=1)
-        elif lump_cond_meth == SFC_TO_CENTER_PLANE:
-            self.lump_cond_matrix = self._center_plane_conductances(
-                body_basis, body_matls, body_ends, facet_bodies
-            )
-            surf_conds = -self.lump_cond_matrix[body_count:, :body_count].sum(axis=1)
-        elif lump_cond_meth == BODY_SFC_NETWORK:
+        self.lump_cond_error = None
+        # Some valid FE models have no well-defined condensed network. Keep
+        # their FE simulation usable and report the reason to plot callers.
+        try:
             self.lump_cond_matrix = self._conductance_from_body_and_surface_means()
-            # The existing plot shows one link per surface. Use the magnitude of
-            # its heat flow when all body means are 1 K above all surface means.
-            surf_conds = aabs(
-                self.lump_cond_matrix[body_count:, :body_count].sum(axis=1)
-            )
-        self.lump_surf_conds = surf_conds
+        except _CondensationError as exc:
+            self.lump_cond_error = str(exc)
         self.lump_capy = self.M_diag.sum()
 
     def update_material_properties(self, body_temps):
@@ -201,7 +172,7 @@ class FESystem:
         self.L.data[self.L_diag_data_idxs] = -self.L.sum(axis=1).ravel()
 
     def _assemble_body(
-        self, basis, cell_blocks, body_matls, temp_dependent, body_means
+        self, basis, cell_blocks, body_matls, temp_dependent
     ):
         # Each linear tetrahedral shape function integrates to one quarter of
         # the cell volume. Scatter these integrals directly to the shared nodes.
@@ -216,18 +187,17 @@ class FESystem:
         self.lump_body_capys = body_volumes * array(
             [material.vol_capy_interp(self.init_temp) for material in body_matls]
         )
-        if body_means or temp_dependent:
-            # Each entry keeps only this body's contribution at a shared FE node.
-            self._body_node_volumes = csr_matrix(
+        # Each entry keeps only this body's contribution at a shared FE node.
+        self._body_node_volumes = csr_matrix(
+            (
+                repeat(nodal_volumes, 4),
                 (
-                    repeat(nodal_volumes, 4),
-                    (
-                        repeat(arange(len(cell_blocks)), 4 * block_sizes),
-                        cell_dofs.ravel(),
-                    ),
+                    repeat(arange(len(cell_blocks)), 4 * block_sizes),
+                    cell_dofs.ravel(),
                 ),
-                shape=(len(cell_blocks), basis.N),
-            )
+            ),
+            shape=(len(cell_blocks), basis.N),
+        )
         self._body_capy_materials = body_matls if temp_dependent else None
         # The combined mesh keeps each body's elements in a contiguous range
         # in block order. Use those ranges to assign each element its material.
@@ -363,14 +333,14 @@ class FESystem:
         )
         port_count = ports.shape[0]
         if port_count > self.dof:
-            raise ValueError(
+            raise _CondensationError(
                 "Body and surface temperature averages must be independent."
             )
 
         graph = self.L.copy()
         graph.eliminate_zeros()
         if connected_components(graph, directed=False, return_labels=False) != 1:
-            raise ValueError("Static condensation requires a thermally connected mesh.")
+            raise _CondensationError("Static condensation requires a thermally connected mesh.")
 
         # Ground one FE node to remove the uniform-temperature null mode.
         # Each right-hand side injects 1 W over one averaging region and
@@ -379,7 +349,7 @@ class FESystem:
         try:
             solve = splu(self.L[:-1, :-1].tocsc()).solve
         except RuntimeError as exc:
-            raise ValueError(
+            raise _CondensationError(
                 "Static condensation requires a nonsingular grounded stiffness matrix."
             ) from exc
         ports = ports[:, :-1]
@@ -399,7 +369,7 @@ class FESystem:
         eigenvalues, eigenvectors = linalg.eigh(response)
         tolerance = finfo(response.dtype).eps * port_count * aabs(eigenvalues).max()
         if eigenvalues[0] <= tolerance:
-            raise ValueError(
+            raise _CondensationError(
                 "Body and surface temperature averages must be independent."
             )
         reduced = (eigenvectors / eigenvalues) @ eigenvectors.T
@@ -563,189 +533,3 @@ class FESystem:
         else:
             temps = spsolve(L, flows)
         return temps
-
-    def _body_stiffnesses(self, basis, materials, body_ends):
-        # Assemble separately so link measurements only use their own material domains.
-        for start, stop, material in zip(hstack((0, body_ends[:-1])), body_ends, materials):
-            block_basis = basis if len(materials) == 1 else basis.with_elements(arange(start, stop))
-            if material._orthotropic_condy is None:
-                matrix = fe.asm(laplace, block_basis) * material.condy_interp(self.init_temp)
-            else:
-                kx, ky, kz = material._orthotropic_condy
-                matrix = fe.asm(orthotropic_laplace, block_basis, kx=kx, ky=ky, kz=kz)
-            yield matrix
-
-    def _center_plane_conductances(self, basis, materials, body_ends, facet_bodies):
-        """Measure each adjacent link with its own mesh-aligned center cut."""
-        mesh = basis.mesh
-        points = mesh.p.T
-        nodal_dofs = basis.nodal_dofs.ravel()
-        centers = self.C_body_blocks @ points[nodal_dofs.argsort()]
-        cell_centers = points[mesh.t.T].mean(axis=1)
-        facet_dofs = nodal_dofs[mesh.facets]
-        body_count = len(materials)
-        count = body_count + len(self.surf_names)
-        conductance = zeros((count, count))
-        stiffnesses = list(self._body_stiffnesses(basis, materials, body_ends))
-
-        interior_faces = [
-            nonzero((facet_bodies == body).all(axis=0))[0] for body in range(body_count)
-        ]
-
-        def cut_nodes(body, direction):
-            # Replace the ideal plane with the interior facets separating
-            # tetrahedra whose centers lie on opposite sides of it.
-            faces = interior_faces[body]
-            neighbors = mesh.f2t[:, faces]
-            on_left = (cell_centers[neighbors] - centers[body]) @ direction < 0.0
-            return unique(facet_dofs[:, faces[on_left[0] != on_left[1]]])
-
-        def measure(i, j, stiffness, hot, cold):
-            if not len(hot) or not len(cold) or intersect1d(hot, cold).size:
-                names = (*self.body_names, *self.surf_names)
-                warn(
-                    f"Center-plane link {names[i]!r} to {names[j]!r} is unresolved "
-                    "because its mesh cuts are empty or share nodes."
-                )
-                return
-            # With isothermal boundaries 1 K apart, the hot reaction in W is
-            # numerically equal to the conductance in W/K.
-            graph = stiffness.copy()
-            graph.eliminate_zeros()
-            _, components = connected_components(graph, directed=False)
-            through = intersect1d(components[hot], components[cold])
-            if not len(through):
-                return
-            active = isin(components, through)
-            hot = hot[active[hot]]
-            free = setdiff1d(nonzero(active)[0], hstack((hot, cold)))
-            temps = zeros(stiffness.shape[0])
-            temps[hot] = 1.0
-            if free.size:
-                temps[free] = spsolve(
-                    stiffness[free][:, free], -stiffness[free][:, hot].sum(axis=1).A1
-                )
-            value = max(0.0, (stiffness[hot] @ temps).sum())
-            conductance[i, j] = conductance[j, i] = -value
-
-        for body, surface in zip(*nonzero(self.body_surf_contacts)):
-            facets = mesh.boundaries[self.surf_names[surface]]
-            facets = facets[(facet_bodies[:, facets] == body).any(axis=0)]
-            direction = triangles_center(points, mesh.facets[:, facets].T) - centers[body]
-            measure(body, body_count + surface, stiffnesses[body],
-                    unique(facet_dofs[:, facets]), cut_nodes(body, direction))
-
-        for first, second in combinations(range(body_count), 2):
-            interface = nonzero(
-                (facet_bodies == first).any(axis=0) & (facet_bodies == second).any(axis=0)
-            )[0]
-            if not len(interface):
-                continue
-            direction = centers[second] - centers[first]
-            measure(first, second, stiffnesses[first] + stiffnesses[second],
-                    cut_nodes(first, direction), cut_nodes(second, direction))
-
-        # Store each link as a Laplacian coefficient in body then surface order.
-        diag = arange(count)
-        conductance[diag, diag] = -conductance.sum(axis=1)
-        return conductance
-
-    def _surface_to_surface_conductances(self, basis, materials, body_ends, facet_bodies):
-        """Fit each body's star from its own external surfaces and interface patches."""
-        mesh = basis.mesh
-        body_count = len(materials)
-        matrix = zeros((body_count + len(self.surf_names),) * 2)
-        # Facet adjacency identifies shared interfaces, including disconnected
-        # patches between the same two bodies, which form a single terminal.
-        interfaces = [dict() for _ in materials]
-        a, b = facet_bodies
-        interface_faces = nonzero((a >= 0) & (b >= 0) & (a != b))[0]
-        for face in interface_faces:
-            interfaces[a[face]].setdefault(b[face], []).append(face)
-            interfaces[b[face]].setdefault(a[face], []).append(face)
-
-        fitted = []
-        for body, stiffness in enumerate(self._body_stiffnesses(basis, materials, body_ends)):
-            patches = dict(interfaces[body])
-            for surface in self.body_surf_contacts[body].nonzero()[0]:
-                faces = mesh.boundaries[self.surf_names[surface]]
-                patches[body_count + surface] = faces[(facet_bodies[:, faces] == body).any(axis=0)]
-            resistances = self._fit_body_star(mesh, stiffness, patches, self.body_names[body])
-            fitted.append(resistances)
-            for terminal, resistance in resistances.items():
-                if terminal >= body_count:
-                    matrix[body, terminal] = matrix[terminal, body] = -1.0 / resistance
-
-        # At a shared interface the two fitted arms carry the same heat in
-        # series. Omit the link if either body's resistance is unresolved.
-        for body, neighbors in enumerate(interfaces):
-            for other in neighbors:
-                if body < other and other in fitted[body] and body in fitted[other]:
-                    resistance = fitted[body][other] + fitted[other][body]
-                    matrix[body, other] = matrix[other, body] = -1.0 / resistance
-        diag = arange(len(matrix))
-        matrix[diag, diag] = -matrix.sum(axis=1)
-        return matrix
-
-    @staticmethod
-    def _fit_body_star(mesh, stiffness, patches, body_name):
-        def underdetermined():
-            warn(f"Surface-to-surface fit for body {body_name!r} is underdetermined "
-                 "and its links are omitted.")
-
-        count = len(patches)
-        if count < 3:
-            underdetermined()
-            return {}
-        weights = []
-        for faces in patches.values():
-            basis = fe.FacetBasis(mesh, fe.ElementTetP1(), facets=asarray(faces))
-            load = fe.asm(unit_load, basis)
-            weights.append(load / load.sum())
-
-        graph = stiffness.copy()
-        graph.eliminate_zeros()
-        _, components = connected_components(graph, directed=False)
-        # Ground one node per conducting component. Balanced pairs are
-        # independent of the ground temperatures and share one factorization.
-        active = nonzero(graph.getnnz(axis=1))[0]
-        _, anchors = unique(components[active], return_index=True)
-        free = setdiff1d(active, active[anchors])
-        if not len(free):
-            underdetermined()
-            return {}
-        try:
-            solve = splu(stiffness[free][:, free].tocsc()).solve
-        except RuntimeError:
-            underdetermined()
-            return {}
-
-        equations, measurements = [], []
-        balance_tolerance = 64 * finfo(float).eps
-        for hot, cold in combinations(range(count), 2):
-            # Add and remove 1 W as uniform flux on the two patches. Shared
-            # edge nodes receive both contributions without being clamped.
-            # Dotting the load with the solution gives the difference of the
-            # area-weighted patch means (K for a 1 W input, hence K/W).
-            load = weights[hot] - weights[cold]
-            if (aabs(bincount(components, weights=load)) > balance_tolerance).any():
-                continue
-            rhs = load[free]
-            resistance = rhs @ solve(rhs)
-            if not 0.0 < resistance < float('inf'):
-                continue
-            equation = zeros(count)
-            # For a star, two-terminal resistance is the sum of its arms (K/W).
-            equation[[hot, cold]] = 1.0
-            equations.append(equation)
-            measurements.append(resistance)
-
-        design = asarray(equations).reshape(-1, count)
-        resistances, _, rank, _ = linalg.lstsq(design, measurements, rcond=None)
-        if rank < count:
-            underdetermined()
-            return {}
-        if (resistances <= 0.0).any():
-            warn(f"Surface-to-surface fit for body {body_name!r} produced nonpositive "
-                 "arm resistances. Those links are omitted.")
-        return {terminal: value for terminal, value in zip(patches, resistances) if value > 0.0}
