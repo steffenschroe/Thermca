@@ -188,7 +188,7 @@ def _get_net_para_idxs(res):
 
 
 def _get_fe_part_dat(fe_parts, fe_syss):
-    """Collect capacity spheres and signed conductance links for the result plot."""
+    """Collect capacity spheres and conductance links for the result plot."""
     capys, capy_posns, capy_names = [], [], []
     link_posns, link_conns, conds, surface_idxs = [], [], [], []
     node_offset = surface_offset = 0
@@ -217,15 +217,19 @@ def _get_fe_part_dat(fe_parts, fe_syss):
             capys.append(system.lump_body_capys)
             capy_names.extend(system.body_names)
             # Visit each body pair once and omit surface-to-surface entries.
-            # Condensation also gives indirect body-to-surface coefficients;
-            # draw those links only where the surface has a facet on the body.
+            # Effective conductances include indirect paths through the network.
+            # Draw a body-to-surface link only where the surface has a facet on the body.
             body_count = len(body_posns)
-            tolerance = finfo(matrix.dtype).eps * len(matrix) * aabs(matrix).max()
-            links = triu(aabs(matrix), 1)[:body_count] > tolerance
+            # The center-plane matrix stores negative off-diagonal entries.
+            # Floating-node conductances are already positive pair values.
+            values = system.lump_link_conductances
+            if values is None:
+                values = -matrix
+            tolerance = finfo(values.dtype).eps * len(values) * aabs(values).max()
+            links = triu(values, 1)[:body_count] > tolerance
             links[:, body_count:] &= system.body_surf_contacts
             rows, cols = nonzero(links)
-            # A positive off-diagonal matrix term corresponds to a negative link.
-            conds.append(-matrix[rows, cols])
+            conds.append(values[rows, cols])
 
         body_count = len(body_posns)
         capy_posns.append(body_posns)
@@ -461,8 +465,8 @@ def params(
             BRIGHT with white background
         colored_sfcs: Draws lumped Part conductances in colors that
             match the colors of the element surfaces.
-            Negative static-condensation coefficients appear in purple
-            and cylinder size shows their magnitude.
+            Body and surface network cylinders show pair conductances
+            with all other nodes thermally floating.
         plotter: PyVista plotter to draw in; if None a new plotter will
             be created
     Returns:
@@ -1044,15 +1048,12 @@ def params(
             plotter=plotter,
         )
         if COND not in hide:
-            negative = part_conds < 0.0
-            if colored_sfcs or negative.any():
+            if colored_sfcs:
                 colors = full((len(part_conds), 3), clr_theme['cond_cyl'])
-                if colored_sfcs:
-                    surface_links = part_surface_idxs >= 0
-                    colors[surface_links] = array(pp.tab10_colors)[
-                        part_surface_idxs[surface_links] % len(pp.tab10_colors)
-                    ]
-                colors[negative] = (0.63, 0.18, 0.60)
+                surface_links = part_surface_idxs >= 0
+                colors[surface_links] = array(pp.tab10_colors)[
+                    part_surface_idxs[surface_links] % len(pp.tab10_colors)
+                ]
                 pp.colored_cond_cylinders(
                     part_cond_posn,
                     part_cond_rad,

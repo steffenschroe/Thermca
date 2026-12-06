@@ -135,34 +135,48 @@ class FEPart(ModelElement):
             best accuracy, the temperatures should stay near this
             temperature during the simulation. If None, 'init_temp' is
             chosen.
-        lump_cond_meth: Method to determine lumped conductance. The
-            surface-to-center estimates are used during visualisation.
-            If set to SFC_TO_SFC, the method determines a mean
-            conductance from the surfaces to the body center.
-            Therefore, all combinations of conductances from surface
-            to surface are calculated and an equalization calculus is
-            performed assuming the heat is flowing through the body
-            center. This can be very time-consuming in case of a higher
-            number of surfaces.
-            If set to SFC_TO_CENTER_PLANE, the method calculates the
-            conductance to a plane that contains the body center and
-            has a normal vector going through the particular surface
-            center.
-            BODY_SFC_NETWORK computes a steady-state conductance matrix for
-            the body and surface mean temperatures at init_temp. It eliminates
-            FE temperature variations that leave those averages fixed.
-            The result plot shows a capacity for each body and conductances
-            between bodies and from bodies to coupling surfaces they touch.
+        lump_cond_meth: Selects how to calculate lumped conductances
+            in W/K using material properties at ``init_temp``. These
+            estimates are used for plotting. The full FE simulation
+            uses its assembled conductance matrix.
+
+            - ``BODY_SFC_NETWORK`` (default) uses static condensation to
+              relate volume-weighted body and area-weighted surface
+              temperatures to steady-state heat inputs. It requires a
+              thermally connected mesh and independent temperature
+              averages. Each plotted link shows the effective
+              conductance with zero net heat input at all other nodes.
+              Use ``lumped_conductance()`` for simultaneous heating or
+              cooling at multiple locations.
+            - ``SFC_TO_SFC`` fits a resistance star for each body
+              using its coupling surfaces and shared interfaces. Each
+              measurement applies equal and opposite heat loads to two
+              patches and uses the difference of their area-weighted
+              temperatures. The fit approximates each measured
+              resistance as the sum of two star arms. For a link
+              between bodies, the two interface arms are combined in
+              series. An underdetermined fit omits the body's links.
+              A nonpositive fitted resistance omits the affected link.
+              Both cases emit a warning.
+            - ``SFC_TO_CENTER_PLANE`` measures conduction between a body
+              center cut and a touching coupling surface, or between the
+              center cuts of two bodies sharing facets. For each link,
+              the cuts follow mesh facets near planes normal to the
+              line between the endpoint centers. Empty or overlapping
+              cuts emit a warning and omit the link. Use this method
+              when the reference is a physical center plane. Accuracy
+              depends on mesh alignment.
+            - ``None`` skips the lumped conductance calculation.
         temp_dependent: Switch for temperature dependent material
             behavior; If the model has reduced DOF, temperature
             dependent material is not supported.
         name: Name of the part.
 
     Attributes:
-        body: Body blocks in mesh order, each with a material and volume.
+        body: Body blocks in mesh order, with a material and volume.
             Use ``getattr(body, name)`` for exact Unicode name lookup.
-            Bodies whose names collide with named tuple attributes are
-            available by position or through their field name in ``_fields``.
+            Bodies whose names collide with named tuple attributes
+            are available by position or by field name in ``_fields``.
         surf: Coupling surfaces
     """
 
@@ -172,7 +186,7 @@ class FEPart(ModelElement):
     posn: tuple[float, float, float] = (0.0, 0.0, 0.0)
     mor_dof: Optional[int] = None
     mor_ref_temp: Optional[float] = None
-    lump_cond_meth: str | None = SFC_TO_SFC
+    lump_cond_meth: str | None = BODY_SFC_NETWORK
     temp_dependent: bool = False
     body: NamedTuple[FEPartBody] = field(init=False)
     surf: NamedTuple[FEPartSurf] = field(init=False)
@@ -260,24 +274,28 @@ class FEPart(ModelElement):
         """Volume of the part"""
         return sum(body.vol() for body in self.body)
 
-    def lumped_conductance(self):
-        """Compute the conductance matrix in W/K at init_temp by static condensation.
+    def lumped_conductance(self, *, method=BODY_SFC_NETWORK):
+        """Compute the conductance matrix in W/K at init_temp.
 
         Rows and columns follow the order in self.body, then self.surf.
-        Multiplying by the volume-weighted body and area-weighted surface
-        temperatures gives the heat input at each body and surface in W.
-        The reduction requires a thermally connected mesh and independent
-        temperature averages. It describes the steady-state response.
-        Off-diagonal entries are signed coefficients between averages.
+        For ``BODY_SFC_NETWORK``, the matrix maps body and surface
+        mean temperatures to steady-state heat inputs in W. The plot
+        shows effective two-node conductances with other nodes floating.
+
+        For ``SFC_TO_SFC`` and ``SFC_TO_CENTER_PLANE``, negate an
+        off-diagonal entry to get the fitted or measured conductance.
+        Omitted links have a zero entry.
         """
         from thermca.fem.fe_system import FESystem
 
+        if method not in (BODY_SFC_NETWORK, SFC_TO_CENTER_PLANE, SFC_TO_SFC):
+            raise ValueError("A body-level conductance method is required.")
         system = FESystem(
             self._body_mesh,
             self._surf_meshes,
             self.init_temp,
             self._resolve_body_materials(),
-            BODY_SFC_NETWORK,
+            method,
             self.temp_dependent,
             self.name,
             body_connectivity=getattr(self, '_body_connectivity', None),
