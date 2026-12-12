@@ -8,8 +8,11 @@ What can it do?
 ===============
 
 It supports analyses of transient thermal behaviour.
+Here are some examples:
 
-`Here is an example. <docs/examples/basic_example.ipynb>`_
+- `How long does it take to get spreadable butter after taking it from refrigerator? <docs/examples/basic_butter.ipynb>`_
+- `How long will it take for freshly brewed coffee to cool to drinking temperature? <docs/examples/coffeecup.ipynb>`_
+- `How is a circuit board warming up? <docs/examples/thermal_network_of_circuit_board.ipynb>`_
 
 You can build models as a network of the following model elements:
 
@@ -40,24 +43,10 @@ The analysis is supported by:
 Installation
 ============
 
-Thermca is a python based application and requires python 3.10, 3.11 or
-3.12.
-This project does not make package releases. If you want to install it,
-you'll need to download it from GitHub. Thermca has several
-dependencies. The preferred method is to install all dependencies as a
-pretested Conda virtual environment. Therefore, you need to install the
-Anaconda distribution or an lightweight
-`Miniconda <https://docs.conda.io/projects/miniconda/en/latest/>`_
-variant. The environment information for Thermca is stored in operating
-system dependent <operating system and architecture>.lock.YML files.
-They can be found in the source root directory. The name of the
-environment can be chosen by the -n switch.::
-
-    $ conda env create -f <OS and architecture>_env.lock.yml -n thermca
-    $ conda activate thermca
-
-To install Thermca itself in the environment, run pip with its github
-address::
+Thermca is a python based application and requires at least python
+3.10. This project does not make package releases. If you want to
+install it, you'll need to download it from GitHub. Run pip with
+its github address::
 
     $ pip install git+https://github.com/steffenschroe/Thermca.git --no-dependencies
 
@@ -86,20 +75,6 @@ following packages are required:
 * jupyterlab: As an IDE
 * trame: Interactive 3d visualisations in Jupyterlab
 * ipywidgets: Interactive 3d visualisations in Jupyterlab
-
-Optionally, to speed up the simulation of FE-based models, the sparse
-routines of the Intel Math Kernel Library (MKL) can be used. This
-library is sometimes the default implementation of BLAS and LAPACK
-routines used by Numpy and Scipy. It is available for Linux x86, MacOS
-x86 on Intel processors and Windows x86. The Conda package manager
-supports to choose the implementation of BLAS and LAPACK routines during
-the installation of Numpy::
-
-    $ conda install conda-forge::numpy "libblas=*=*mkl"
-
-For Apple processors, the Accelerate framework is available::
-
-    $ conda install conda-forge::numpy "libblas=*=*accelerate"
 
 To get access to the MKL sparse routines on Intel processors the
 following package has to be installed:
@@ -184,10 +159,6 @@ source directory::
 
 This just links to the given directory. If the sources are moved or 
 deleted, importing the package will fail.
-
-Export an working environment to a YAML file::
-
-    $ conda env export > thermca_macos_env.lock.yml
 
 
 Recommended style guidelines:

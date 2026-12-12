@@ -1,10 +1,15 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "Thermca"
 requires-python = ">=3.10"  # Black also interprets this
 version = "0.12"
 readme = "README.rst"
-authors = [{name = "Steffen Schroeder"}]
-license = {text = "GPL-3", license_file = "LICENSE.rst"}
+authors = [{ name = "Steffen Schroeder" }]
+license = "GPL-3.0-only"
+license-files = ["LICENSE.rst"]
 classifiers = ["Development Status :: 3 - Alpha"]
 dependencies = [
     "numba",
@@ -18,15 +23,24 @@ dependencies = [
     "meshio",
     "scikit-fem",
     "pyvista[all,trame]",
-    # Test
+    # 3D plotting in jupyterlab
+    "ipywidgets",
+]
+
+[dependency-groups]
+dev = [
+    "ruff"
+]
+test = [
     "pytest",
-    # Building documentation
+]
+docs = [
     "sphinx",
     "sphinx_rtd_theme",
     "nbsphinx",
-    # 3D plotting in jupyterlab
-    "ipywidgets",
-    # Tetwild robust meshing
+]
+# Tetwild
+robust_meshing = [
     "trimesh",
     "rtree",
 ]
@@ -34,6 +48,11 @@ dependencies = [
 [tool.setuptools.package-data]
 docs = ["examples/*", "examples/data/*"]
 
-[tool.black]
+[tool.setuptools.packages.find]
+include = ["thermca*"]
+
+[tool.ruff]
 line-length = 88
-skip-string-normalization = true
+
+[tool.ruff.format]
+quote-style = "preserve"
