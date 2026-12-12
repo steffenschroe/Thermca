@@ -69,12 +69,13 @@ The following python packages are required:
 * joblib: Cache costly computed numerical objects
 * matplotlib: Plotting result data
 
-Optionally, to edit and run models in the JupyterLab environment
-following packages are required:
+Optional JupyterLab notebook support is provided by the ``notebook``
+extra. Install the current GitHub version with::
 
-* jupyterlab: As an IDE
-* trame: Interactive 3d visualisations in Jupyterlab
-* ipywidgets: Interactive 3d visualisations in Jupyterlab
+    $ pip install "thermca[notebook] @ git+https://github.com/steffenschroe/Thermca.git"
+
+The extra installs JupyterLab, ipywidgets, and PyVista's Jupyter backend
+for interactive Trame plots.
 
 To get access to the MKL sparse routines on Intel processors the
 following package has to be installed:

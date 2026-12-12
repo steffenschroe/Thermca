@@ -18,13 +18,17 @@ dependencies = [
     "scipy",
     "matplotlib",
     "pandas",
-    "jupyterlab",
     "joblib",
     "meshio",
     "scikit-fem",
-    "pyvista[all,trame]",
-    # 3D plotting in jupyterlab
+    "pyvista",
+]
+
+[project.optional-dependencies]
+notebook = [
+    "jupyterlab",
     "ipywidgets",
+    "pyvista[jupyter]",
 ]
 
 [dependency-groups]
