@@ -30,7 +30,7 @@ Further examples
 .. toctree::
     :maxdepth: 1
 
-    examples/heat_transfer_on_skin
+    examples/egg_boiling
     examples/teacup_fem
     examples/basic_butter
     examples/coffeecup
@@ -38,5 +38,6 @@ Further examples
     examples/bearing
     examples/flow_heater
     examples/thermal_network_of_circuit_board
+    examples/heat_transfer_on_skin
 
 
