@@ -93,6 +93,7 @@ To build the documentation the following packages have to be installed:
 * sphinx
 * sphinx_rtd_theme
 * nbsphinx
+* ipython
 
 Author
 ======

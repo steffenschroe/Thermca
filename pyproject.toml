@@ -42,6 +42,7 @@ docs = [
     "sphinx",
     "sphinx_rtd_theme",
     "nbsphinx",
+    "ipython",
     "tomli>=2; python_version < '3.11'",
 ]
 # Tetwild
