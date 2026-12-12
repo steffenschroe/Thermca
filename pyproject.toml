@@ -38,6 +38,7 @@ docs = [
     "sphinx",
     "sphinx_rtd_theme",
     "nbsphinx",
+    "tomli>=2; python_version < '3.11'",
 ]
 # Tetwild
 robust_meshing = [
