@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "Thermca"
 requires-python = ">=3.10"  # Black also interprets this
-version = "0.12"
+version = "0.13"
 readme = "README.rst"
 authors = [{ name = "Steffen Schroeder" }]
 license = "GPL-3.0-only"
