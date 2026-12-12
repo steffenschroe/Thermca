@@ -43,16 +43,10 @@ The analysis is supported by:
 Installation
 ============
 
-Thermca is a python based application and requires at least python
-3.10. This project does not make package releases. If you want to
-install it, you'll need to download it from GitHub. Run pip with
-its github address::
+Thermca is a Python-based application and requires Python 3.10 or newer.
+Install the latest release from PyPI with::
 
-    $ pip install git+https://github.com/steffenschroe/Thermca.git --no-dependencies
-
-Using SSH.::
-
-    $ pip install git+ssh://git@github.com/steffenschroe/Thermca --no-dependencies
+    $ python -m pip install thermca
 
 Package information
 -------------------
@@ -70,9 +64,9 @@ The following python packages are required:
 * matplotlib: Plotting result data
 
 Optional JupyterLab notebook support is provided by the ``notebook``
-extra. Install the current GitHub version with::
+extra. Install Thermca with this extra using::
 
-    $ pip install "thermca[notebook] @ git+https://github.com/steffenschroe/Thermca.git"
+    $ python -m pip install "thermca[notebook]"
 
 The extra installs JupyterLab, ipywidgets, and PyVista's Jupyter backend
 for interactive Trame plots.
