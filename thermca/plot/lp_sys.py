@@ -28,7 +28,7 @@ def static_result(
         color_theme: str = pp.DEFAULT,
         plotter: Optional[pv.Plotter] = None
 ):
-    from thermca._utils.sparse import to_csr_data_idxs
+    from thermca.lpm.lp_system import series_conductance
     from thermca.plot.asm import bodies_and_surfs
 
     clr_theme = color_themes[color_theme]
@@ -65,7 +65,6 @@ def static_result(
         row.append(row_idxs)
         col.append(col_idxs)
         data_idxs = lp_sys.surf_to_marg_data_idxs[surf_idx]
-        # data_idxs = to_csr_data_idxs(lp_part.L, (row_idxs, col_idxs))
         marg_conds = -lp_sys.L.data[data_idxs]
         cond_data.append(marg_conds)
         heat_data.append(marg_conds * (surf_temp - result.temps[col_idxs]))
@@ -84,7 +83,7 @@ def static_result(
         # Margin conductances
         row.append(row_idxs)
         col.append(col_idxs)
-        data_idxs = to_csr_data_idxs(lp_sys.L, (row_idxs, col_idxs))
+        data_idxs = lp_sys.surf_to_marg_data_idxs[surf_idx]
         marg_conds = -lp_sys.L.data[data_idxs]
         cond_data.append(marg_conds)
         # Film conductances
@@ -93,7 +92,7 @@ def static_result(
         col.append(row_idxs)
         cond_data.append(film_conds)
         # Heat
-        marg_film_conds = 1./(1./marg_conds + 1./film_conds)
+        marg_film_conds = series_conductance(marg_conds, film_conds)
         marg_film_heats = marg_film_conds * (film_temp - result.temps[col_idxs])
         heat_data.append(marg_film_heats)  # For margin
         heat_data.append(marg_film_heats)  # Same heat for film
@@ -115,7 +114,8 @@ def static_result(
         marg_posn = posns[lp_sys.marg_dof_idxs[surf_idx][center_point_idx]]
         # film_node_posn = surf_posn + (surf_posn - marg_posn)
         film_posns.append(surf_posn + (surf_posn - marg_posn))
-    posns = vstack((posns, array(film_posns)))
+    if film_posns:
+        posns = vstack((posns, film_posns))
 
     # # Scaling of plot symbols
     if geo_scale_type == VOL:
@@ -127,9 +127,14 @@ def static_result(
     symbol_volume = draw_geos * symbol_size
 
     # Give capacity, conductance and heat symbols 1/3 of symbol volume each
-    capy_scale = symbol_volume / (3. * sum(lp_sys.M_diag))
-    cond_scale = symbol_volume / (3. * sum(cond_data))
-    heat_scale = symbol_volume / (3. * sum(abs(heat_data)))
+    # At equilibrium a whole symbol family can have zero magnitude.
+    # Include the applied powers as well as the heat flows along links.
+    def scale(total):
+        return symbol_volume / (3. * total) if total else 0.
+
+    capy_scale = scale(lp_sys.M_diag.sum())
+    cond_scale = scale(cond_data.sum())
+    heat_scale = scale(aabs(heat_data).sum() + aabs(bc_heats).sum())
 
     if geo_scale_type == VOL:
         calc_capy_rad = lambda volus: (volus*3/(2*tau))**.3333
@@ -189,7 +194,9 @@ def static_result(
     if CAPY not in hide:
         if TEMP not in hide:
             # Don't draw 'zero' capacity nodes on surfaces
-            clim = (min(result.temps), max(result.temps))
+            # Include the boundary clamps in the same temperature range.
+            temps = hstack((result.temps, bc_temps, bc_film_temps))
+            clim = (temps.min(), temps.max())
             # Ordinary nodes as spheres
             pp.glowing_scaled_spheres(
                 lp_sys.posns[:lp_sys.dof],
@@ -209,26 +216,18 @@ def static_result(
                 color=clr_theme['temp_clamp'],
                 plotter=plotter
             )
-        # Temperature clamping of temperature bcs
-        # posn[temp_bc_dof_idxs]
-        cone_hgt = mean(capy_rad)
+        # Both prescribed and film temperatures use the same clamp symbol.
+        def draw_clamps(idxs, temps):
+            radii = full(len(idxs), mean(capy_rad))
+            if TEMP in hide:
+                pp.temp_clamping(posns[idxs], radii, clr_theme['temp_clamp'], plotter)
+            else:
+                glowing_temp_clamping(posns[idxs], radii, temps, clim, plotter=plotter)
+
         for surf_idx, bc_temp in zip(bc_temp_idxs, bc_temps):
             dof_idxs = lp_sys.surf_dof_idxs[surf_idx]
-            glowing_temp_clamping(
-                posns[dof_idxs],
-                full(len(dof_idxs), cone_hgt),
-                full(len(dof_idxs), bc_temp),
-                clim,
-                plotter=plotter,
-            )
-        # Temperature clamping of film bcs
-        glowing_temp_clamping(
-            posns[film_dof_idxs],
-            full(len(bc_film_temps), cone_hgt),
-            bc_film_temps,
-            clim,
-            plotter=plotter,
-        )
+            draw_clamps(dof_idxs, full(len(dof_idxs), bc_temp))
+        draw_clamps(film_dof_idxs, bc_film_temps)
 
     # Heat sources
     if HEAT_SRC not in hide:
@@ -236,10 +235,13 @@ def static_result(
 
         for surf_idx, bc_heat in zip(bc_heat_idxs, bc_heats):
             dof_idxs = lp_sys.marg_dof_idxs[surf_idx]
+            # The solver applies a uniform flux (W/m^2) over the surface.
+            areas = lp_sys.surf_face_areas[surf_idx]
+            powers = bc_heat * areas / areas.sum()
             pp.heat_sources(
                 posns[dof_idxs],
                 zeros(len(dof_idxs)) if CAPY in hide else capy_rad[dof_idxs],
-                full(len(dof_idxs), calc_heat_rad(bc_heat/len(dof_idxs) * heat_scale)),
+                calc_heat_rad(powers * heat_scale),
                 heat_src_dirn,
                 thick_line,
                 heat_color=clr_theme['heat_cone'],

@@ -187,3 +187,15 @@ def test_static_condensation_plot_draws_body_capacities_and_floating_links(
     for (_, j), color in zip(entries, colors):
         expected = pp.tab10_colors[j - 2] if j >= 2 else pp.color_themes[pp.DEFAULT]['cond_cyl']
         assert_allclose(color, expected)
+
+    from thermca.plot.result import POINT_IN_TIME, _part_bounds
+
+    assert_allclose(_part_bounds(net), [[2., 3., 3.], [3., 4., 5.]])
+    with monkeypatch.context() as context:
+        hidden_lines = Mock()
+        context.setattr(pp, 'lines', hidden_lines)
+        result.plot(draw_elements=False, hide=(pp.CONN,), plotter=plotter,
+                    time_scale_type=POINT_IN_TIME)
+        hidden_lines.assert_not_called()
+        temps = np.r_[result._data.net_temps[-1], spheres.call_args.args[2]]
+        assert_allclose(spheres.call_args.kwargs['clim'], [temps.min(), temps.max()])
