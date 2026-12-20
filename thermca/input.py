@@ -31,6 +31,9 @@ class Input(ModelElement):
         time_table: The table contains time values in the first column
             and corresponding values of the input variable in the second
             column. The time values must be increasing.
+            Values are held until the next timestamp. Outside the table,
+            the nearest endpoint value is used. Integration restarts at
+            value changes so that short pulses cannot be skipped.
 
     Attributes:
         value: Contains the last measured value for the current
@@ -132,6 +135,11 @@ class Input(ModelElement):
         """Method for use with temperature boundary conditions"""
         return self._value
 
+    def _change_times(self):
+        """Return only actual jumps of the piecewise constant signal."""
+        times, values = self._time_table[:, :2].T
+        return times[1:][values[1:] != values[:-1]]
+
     def _set_time(self, time):
         """Called by the simulation routine to set the time dependent
         value
@@ -142,6 +150,6 @@ class Input(ModelElement):
         else:
             lo = 0
         self._old_time = time
-        self._old_idx = bisect_right(self._time_table[:, 0], time, lo=lo) - 1
+        self._old_idx = max(0, bisect_right(self._time_table[:, 0], time, lo=lo) - 1)
         self.value.real = self._time_table[self._old_idx, 1]
 

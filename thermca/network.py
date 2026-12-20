@@ -150,12 +150,6 @@ def _get_sorted_node_elems(model, all_temp_bound_elems):
     return node_elems, temp_unbound_node_elems, temp_bound_node_elems
 
 
-def _get_input_element_set_methods(model):
-    """Get time dependent input elements"""
-    inputs = model._get_all_elems_of_types(Input)
-    return [input._set_time for input in inputs]
-
-
 class Network:
     """Creates a runnable node network out of the model.
 
@@ -197,7 +191,8 @@ class Network:
         ) = self._count_and_assign_elem_nodes(
             temp_unbound_node_elems, temp_bound_node_elems
         )
-        self.input_set_methods = _get_input_element_set_methods(model)
+        self._inputs = model._get_all_elems_of_type(Input)
+        self.input_set_methods = [signal._set_time for signal in self._inputs]
         self.posn = zeros((self._node_count, 3))
         self.init_temp = zeros((self._node_count,))
         self._vol_capy = zeros((self._node_count,))

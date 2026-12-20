@@ -407,16 +407,25 @@ def transient_solution(
 
         nonlocal result_step, next_result_coll_step, old_times
 
-        # Save results or skip if specified
-        if next_result_coll_step == result_step or isclose(time, time_span[1]):
-            if reuse_accepted_state:
+        scheduled = next_result_coll_step == result_step
+        if scheduled or time in jumps or isclose(time, time_span[1]):
+            io_temp = solve_temp[u_lgth:]
+            if time in jumps:
+                # Temperatures of dynamic nodes are continuous. Keep both sides
+                # of a jump so linear result interpolation cannot smear a pulse.
+                left = nextafter(time, -inf)
+                if left > result_collector.times[-1]:
+                    update_state(left, solve_temp)
+                    store_results(net, left, net_temp, io_temp, result_collector)
+                update_state(time, solve_temp)
+            elif reuse_accepted_state:
                 # RK45/RK23 evaluate their final derivative at the accepted state.
                 temp_u[:] = solve_temp[:u_lgth]
             else:
                 # LSODA may leave trial-state properties; no derivative is needed.
                 update_state(time, solve_temp)
-            io_temp = solve_temp[u_lgth:]
             store_results(net, time, net_temp, io_temp, result_collector)
+        if scheduled:
             next_result_coll_step += num_skip + 1
         result_step += 1
 
@@ -431,19 +440,32 @@ def transient_solution(
     # # Simulation loop
     update_time_derivative(time_span[0], init_temps)
     store_results(net, time_span[0], net_temp, io_init_temps, result_collector)
-    if time_span[1] > time_span[0]:
+    start, end = time_span
+    jumps = {t for signal in net._inputs for t in signal._change_times()
+             if start < t <= end}
+    state = init_temps
+    for stop in sorted(jumps | {end}):
+        if stop <= start:
+            continue
+        # The final derivative of this interval must still see the old input.
+        # Restarting also discards derivative history from before the jump.
+        derivative = update_time_derivative
+        if stop in jumps:
+            left_limit = nextafter(stop, -inf)
+
+            def derivative(time, temperatures):
+                return update_time_derivative(min(time, left_limit), temperatures)
+
+        segment_options = options.copy()
+        if jumps and options.get('first_step') is not None:
+            segment_options['first_step'] = min(options['first_step'], stop - start)
         ode_result = simple_solve_ivp(
-            update_time_derivative,
-            time_span,
-            init_temps,
-            method,
-            step_end_func=step_end_func,
-            rtol=rel_tol,
-            atol=abs_tol,
-            **options,
+            derivative, (start, stop), state, method,
+            step_end_func=step_end_func, rtol=rel_tol, atol=abs_tol, **segment_options,
         )
         if not ode_result.success:
             raise Exception("Solver failed" + ode_result.message)
+        start, state = stop, ode_result.y
 
     return result_collector
 
@@ -479,8 +501,8 @@ def simple_solve_ivp(
     }
     message = MESSAGES.get(status, message)
     return OdeResult(
-        t=None,
-        y=None,
+        t=solver.t,
+        y=solver.y,
         sol=None,
         t_events=None,
         y_events=None,

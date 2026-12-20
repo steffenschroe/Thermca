@@ -1,0 +1,28 @@
+"""Input jumps must be resolved even between large adaptive steps."""
+
+import numpy as np
+import pytest
+
+from thermca import BoundNode, HeatSource, Input, Model, Network, Node
+
+
+@pytest.mark.parametrize('method', ['RK23', 'RK45', 'LSODA'])
+def test_short_pulse_and_simultaneous_boundary_jump(method):
+    with Model() as model:
+        node = Node(1.)
+        power = Input([[0., 0.], [.4, 10.], [.5, 0.], [1., 100.]])
+        ambient = Input([[.2, 20.], [.4, 25.], [.8, 30.]])
+        boundary = BoundNode(ambient.get_value)
+        HeatSource(node, lambda temp: power.value)
+    net = Network(model)
+    result = net.sim((0., 1.), method=method, progress_bar=False,
+                     first_step=.7, num_res_skip=100)
+    assert np.all(np.diff(result.time()) > 0)
+    # A 10 W pulse lasting 0.1 s adds exactly 1 J to a 1 J/K node.
+    np.testing.assert_allclose(result[node].temp([.4, .45, .5, 1.]), [0., .5, 1., 1.], atol=1e-10)
+    np.testing.assert_allclose(result[node].heat_src([.39, .4, .49, .5, 1.]), [0, 10, 10, 0, 100])
+    np.testing.assert_allclose(result[boundary].temp([0., .4, .8]), [20., 25., 30.])
+    # A repeated solve can start inside a pulse and end exactly at its falling edge.
+    result = net.sim((.45, .5), method=method, progress_bar=False)
+    assert result[node].temp()[-1] == pytest.approx(.5)
+    assert result[node].heat_src()[-1] == 0.
