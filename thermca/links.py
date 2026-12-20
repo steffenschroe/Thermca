@@ -385,15 +385,19 @@ VolFlowFunc = Callable[
     [
         ndarray,
         ndarray,
-        Fluid,
-    ],  # Temperatures of destination and source nodes, fluid of nodes
+        Optional[Material],
+    ],  # Destination temperatures, source temperatures, link material
     Union[float, ndarray],  # Resulting volume flow(s)
 ]
 
 
 @dataclass
 class FlowLink(BaseLink):
-    """Create heat transport between material point node elements.
+    """Transport heat from src_node to dest_node.
+
+    Conductance is volume flow times the mean volumetric heat capacity
+    of the material nodes. When one endpoint is a BoundNode, the other
+    endpoint supplies the full volumetric heat capacity.
 
     Args:
         dest_node: Destination node element
@@ -402,13 +406,8 @@ class FlowLink(BaseLink):
             Volume flow = cross-sectional area * flow velocity;
             It can be set as a positive finite float or a function
             returning such a value.
-            The function can calculate the volume flow dependent on the
-            function arguments time and the temperatures of the
-            connected nodes. Additionally, the temperature dependent
-            behaviour of fluids during heat transfer can be considered.
-            The fluid of the material nodes is given in the volume
-            flow function as the third parameter and can be used to
-            calculate temperature dependent material behaviour.
+            The callback receives destination and source temperature
+            arrays and the supplied material (None by default).
         matl: Material provided to the link function
         name: Name of the link
 
@@ -417,7 +416,7 @@ class FlowLink(BaseLink):
         VolFlowFunc = Callable[[
                 ndarray,  # Temperatures of the destination nodes
                 ndarray,  # Temperatures of the source nodes
-                Fluid  # Fluid material of the 'dest_node'
+                Optional[Material]  # Material passed to the link
             ],
             Union[float, ndarray]  # Resulting volume flow(s)
         ]

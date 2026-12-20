@@ -283,87 +283,39 @@ class Network:
         run_cond_idxs1 = []
 
         # FlowLink
-        flow_link_func_idxs = (defaultdict(list), defaultdict(list))
-        flow_link_func_vol_flow = defaultdict(list)
-        flow_link_func_fluid_info = defaultdict(list)
-        flow_link_idxs = ([], [])
-        flow_link_vol_flow = []
-        for flow_link in self._link_elems[FlowLink]:
-            idx0, idx1 = self.link_idx_pairs(flow_link)
+        # Each group shares a callback and material. Keep the physical
+        # endpoints for temperature arguments even when one is a boundary.
+        flow_groups = defaultdict(list)
+        variable_flows = []
+        for link in self._link_elems[FlowLink]:
+            idx0, idx1 = self.link_idx_pairs(link)
             run_cond_idxs0.extend(idx0)
             run_cond_idxs1.extend(idx1)
-            vol_flow = flow_link.vol_flow
-            dest_node, src_node = flow_link.dest_node, flow_link.src_node
-            # Time dependent calculation of function as well as volumetric capacity
-            if callable(vol_flow):
-                flow_link_func_idxs[0][vol_flow].extend(idx0)
-                flow_link_func_idxs[1][vol_flow].extend(idx1)
-                flow_link_func_vol_flow[vol_flow].append(vol_flow)
-                # Store index of link with fluid
-                # to later sort indices with the same fluids
-                idx = len(flow_link_func_vol_flow[vol_flow])
-                if flow_link.matl is not None:
-                    if (
-                        not isinstance(dest_node, BoundNode)
-                        and dest_node.matl != flow_link.matl
-                    ):
-                        warnings.warn(
-                            "FlowLink material does not match the material of the linked node!"
-                        )
-                    if (
-                        not isinstance(src_node, BoundNode)
-                        and src_node.matl != flow_link.matl
-                    ):
-                        warnings.warn(
-                            "FlowLink material does not match the material of the linked node!"
-                        )
-                flow_link_func_fluid_info[vol_flow].append((flow_link.matl, idx - 1))
-            # Time dependent calculation of function as well as volumetric capacity
-            elif (
-                not isinstance(dest_node, BoundNode) and dest_node.temp_dependent
-            ) or (not isinstance(src_node, BoundNode) and src_node.temp_dependent):
-                # already done: self._vol_capy[idx] = matl.vol_capy_interp(temp)
-                flow_link_idxs[0].extend(idx0)
-                flow_link_idxs[1].extend(idx1)
-                flow_link_vol_flow.append(vol_flow)
+            nodes = (link.dest_node, link.src_node)
+            material_nodes = [node for node in nodes if isinstance(node, MatlNode)]
+            if not material_nodes:
+                raise ValueError("A FlowLink requires at least one MatlNode.")
+            # G [W/K] = volume flow [m^3/s] times mean volumetric heat
+            # capacity [J/(m^3 K)]. BoundNode contributes no material sample.
+            weight = 1. / len(material_nodes)
+            if callable(link.vol_flow):
+                if link.matl is not None and any(node.matl != link.matl for node in material_nodes):
+                    warnings.warn("FlowLink material does not match the material of the linked node!")
+                flow_groups[link.vol_flow, link.matl].append((idx0[0], idx1[0], weight))
+            elif any(node.temp_dependent for node in material_nodes):
+                variable_flows.append((idx0[0], idx1[0], link.vol_flow * weight))
             else:
                 self.cond[idx0, idx1] = (
-                    vol_flow * (self._vol_capy[idx0] + self._vol_capy[idx1]) / 2
+                    link.vol_flow * weight * (self._vol_capy[idx0] + self._vol_capy[idx1])
                 )
 
-        # Prepare for volumetric heat temperature dependent calculations
-        self._flow_link_data = (
-            array([], dtype=int64),  # sparse indexes filled later
-            array(flow_link_idxs[0], dtype=int64),
-            array(flow_link_idxs[1], dtype=int64),
-            array(flow_link_vol_flow, dtype=float64),
-        )
-        # Prepare efficient FlowLink function calls during simulation
-        # Combine indices with the same function and fluid
-        flow_link_func_fluid_idxs = ({}, {})
-        flow_link_func_fluid_flow = {}
-        # Sort fluids
-        for flow_func in flow_link_func_idxs[0]:
-            idxs0 = flow_link_func_fluid_idxs[0][flow_func] = defaultdict(list)
-            idxs1 = flow_link_func_fluid_idxs[1][flow_func] = defaultdict(list)
-            vol_flow = flow_link_func_fluid_flow[flow_func] = defaultdict(list)
-            for fluid, idx in flow_link_func_fluid_info[flow_func]:
-                idxs0[fluid].append(flow_link_func_idxs[0][flow_func][idx])
-                idxs1[fluid].append(flow_link_func_idxs[1][flow_func][idx])
-                vol_flow[fluid].append(flow_link_func_fluid_flow[flow_func][idx])
-        self._flow_link_func_data = {}
-        for (flow_func, idxs0), (flow_func, idxs1), (flow_func, vol_flow) in zip(
-            flow_link_func_fluid_idxs[0].items(),
-            flow_link_func_fluid_idxs[1].items(),
-            flow_link_func_fluid_flow.items(),
-        ):
-            self._flow_link_func_data[flow_func] = {}
-            for fluid in idxs0:
-                self._flow_link_func_data[flow_func][fluid] = (
-                    array(idxs0[fluid], dtype=int64),
-                    array(idxs1[fluid], dtype=int64),
-                    array(vol_flow[fluid], dtype=float64),
-                )
+        def flow_arrays(rows):
+            return (array([row[0] for row in rows], dtype=int64),
+                    array([row[1] for row in rows], dtype=int64),
+                    array([row[2] for row in rows], dtype=float64))
+
+        self._flow_link_data = flow_arrays(variable_flows)
+        self._flow_link_func_data = {key: flow_arrays(rows) for key, rows in flow_groups.items()}
 
         # FilmLink and CondLink
         # Treat CondLink like FilmLink; for physical compatibility its
@@ -927,15 +879,12 @@ class Network:
         )
 
         # Generate indices for sparse conductance matrix access for time dependent behaviour during simulation time
-        # Flow link temperature dependent volumetric capacity
-        _, idxs0, idxs1, vol_flow = self._flow_link_data
+        idxs0, idxs1, weighted_flow = self._flow_link_data
         sparse_idxs = to_csr_data_idxs(run_cond, (idxs0, idxs1))
-        self._flow_link_data = sparse_idxs, idxs0, idxs1, vol_flow
-        # Volume flow functions
-        for flow_func, flow_data in self._flow_link_func_data.items():
-            for fluid, (idxs0, idxs1, vol_flow) in flow_data.items():
-                data_idxs = to_csr_data_idxs(run_cond, (idxs0, idxs1))
-                flow_data[fluid] = (data_idxs, idxs0, idxs1, vol_flow)
+        self._flow_link_data = sparse_idxs, idxs0, idxs1, weighted_flow
+        for key, (idxs0, idxs1, weights) in self._flow_link_func_data.items():
+            data_idxs = to_csr_data_idxs(run_cond, (idxs0, idxs1))
+            self._flow_link_func_data[key] = (data_idxs, idxs0, idxs1, weights)
         # Film coefficient functions
         for film_func, fluid_data in self._film_link_func_data.items():
             for fluid, (idxs0, idxs1, areas) in fluid_data.items():
@@ -979,17 +928,13 @@ class Network:
         # Capacity of solid elements and MatlNodes
         capy_idxs = self._all_temp_dependent_capy_idxs
         self.capy[capy_idxs] = self._vol[capy_idxs] * vol_capy[capy_idxs]
-        # Flow link temperature dependent volumetric capacity
-        data_idxs, idxs0, idxs1, vol_flow = self._flow_link_data
-        cond_data[data_idxs] = vol_flow * (vol_capy[idxs0] + vol_capy[idxs1]) / 2
-        # Volume flow functions
-        for flow_func, flow_data in self._flow_link_func_data.items():
-            for fluid, (data_idxs, idxs0, idxs1, vol_flow) in flow_data.items():
-                cond_data[data_idxs] = (
-                    flow_func(net_temp[idxs0], net_temp[idxs1], fluid)
-                    * (vol_capy[idxs0] + vol_capy[idxs1])
-                    / 2
-                )
+        # Weights average only the material endpoints of each flow.
+        data_idxs, idxs0, idxs1, weighted_flow = self._flow_link_data
+        cond_data[data_idxs] = weighted_flow * (vol_capy[idxs0] + vol_capy[idxs1])
+        for (flow_func, fluid), data in self._flow_link_func_data.items():
+            data_idxs, idxs0, idxs1, weights = data
+            flow = flow_func(net_temp[idxs0], net_temp[idxs1], fluid)
+            cond_data[data_idxs] = flow * weights * (vol_capy[idxs0] + vol_capy[idxs1])
         # Film coefficient functions
         for film_func, fluid_data in self._film_link_func_data.items():
             for matl, (fwd_didxs, bwd_didxs, idxs0, idxs1, areas) in fluid_data.items():
