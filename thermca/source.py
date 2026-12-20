@@ -37,7 +37,10 @@ def sum_heat(heat_func, heat):
 
 
 class HeatSource(ModelElement):
-    """Source that feds heat into an element with nodes.
+    """Supply power to a point node or part surface.
+
+    A target accepts one source in total. Combine contributions into a
+    single power value or function before building the network.
 
     Args:
         net_elem: Node elements
@@ -103,7 +106,9 @@ FluxFunc = Callable[[ndarray], ndarray]
 
 
 class FluxSource(ModelElement):
-    """Source that feds a heat flux into a body surface.
+    """Supply heat flux to a part surface.
+
+    The surface cannot also have another FluxSource or a HeatSource.
 
     Args:
         surf: Body surface

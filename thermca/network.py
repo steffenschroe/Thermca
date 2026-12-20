@@ -171,9 +171,17 @@ class Network:
             temp_bound_node_elems,
         ) = _get_sorted_node_elems(model, all_temp_bound_elems)
         self._link_elems = _get_link_elems(model)
-        source_targets = [src.net_elem for src in self._boundary_elems[HeatSource]]
-        if len(set(source_targets)) != len(source_targets):
-            raise ValueError('Multiple HeatSource objects on the same element are not supported.')
+        # Both source types write to the same power array. A target must
+        # have a single owner, including when a source is a callback.
+        source_targets = set()
+        for source in chain(self._boundary_elems[HeatSource], self._boundary_elems[FluxSource]):
+            target = source.net_elem if isinstance(source, HeatSource) else source.surf
+            if target in source_targets:
+                raise ValueError(
+                    f"Only one source (HeatSource or FluxSource) is allowed on "
+                    f"{type(target).__name__} {target.name!r}."
+                )
+            source_targets.add(target)
         link_pairs = [frozenset((link.elem0, link.elem1)) for link in
                       self._link_elems[CondLink] + self._link_elems[FilmLink]]
         if len(set(link_pairs)) != len(link_pairs):
