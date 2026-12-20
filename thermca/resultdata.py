@@ -108,7 +108,47 @@ class _CSRHistory:
         return gathered
 
 
-class Result:
+class _TemperaturePlot:
+    def plot_temp(
+        self, time=None, clim=None, time_scale_type=plot.POINT_IN_TIME,
+        hide=(plot.AXES, plot.EDGE, plot.LINK), dpi=95, draw_2d=False,
+        color_theme=plot.DEFAULT, plotter=None,
+    ):
+        """Plot temperatures on the model, a part or a coupling surface.
+
+        Use result.plot_temp(), result[part].plot_temp() or
+        result[part.surf.top].plot_temp(). FE triangles interpolate
+        vertex temperatures. LP faces show adjacent volume temperatures.
+
+        Args:
+            time: Simulation time in seconds, linearly interpolated
+                between saved states. Defaults to the final state.
+            clim: Fixed (minimum, maximum) temperature limits.
+            time_scale_type: Automatic limits from the displayed
+                temperatures at POINT_IN_TIME or across SIM_SPAN.
+            hide: Items to hide, chosen from AXES, EDGE, LINK,
+                NAME and COLOR_BAR.
+            dpi: Screen resolution in dots per inch.
+            draw_2d: Use parallel projection onto the x-y plane.
+            color_theme: DEFAULT or BRIGHT.
+            plotter: Existing PyVista plotter to draw into.
+
+        Returns:
+            PyVista plotter with a shared temperature scale.
+        """
+        from thermca.plot.temperature import plot_temperature
+
+        if isinstance(self, Result):
+            data, elem = self._data, None
+        else:
+            data, elem = self.data, self.elem
+        return plot_temperature(
+            data, elem, time, clim, time_scale_type, hide, dpi,
+            draw_2d, color_theme, plotter,
+        )
+
+
+class Result(_TemperaturePlot):
     """Contains the result data and provides convenient access
 
     Results are selected regarding model elements or regarding the
@@ -202,7 +242,7 @@ class Result:
         return plot.params(self._data, *args, **kwargs)
 
 
-class ElementProcessing:
+class ElementProcessing(_TemperaturePlot):
     def __init__(self, result_data, elem):
         self.data = result_data
         self.elem = elem

@@ -83,7 +83,9 @@ Result Access
 *************
 .. autoclass:: thermca.Result
     :members:
+    :inherited-members:
 .. autoclass:: thermca.resultdata.ElementProcessing
     :members:
+    :inherited-members:
 .. autoclass:: thermca.resultdata.LinkProcessing
     :members:
