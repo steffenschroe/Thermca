@@ -187,7 +187,12 @@ class Network:
                       self._link_elems[CondLink] + self._link_elems[FilmLink]]
         if len(set(link_pairs)) != len(link_pairs):
             raise ValueError('Parallel CondLink or FilmLink objects between the same endpoints are not supported.')
-        flow_pairs = {frozenset((link.elem0, link.elem1)) for link in self._link_elems[FlowLink]}
+        # Opposite flows are distinct, but parallel flows share one matrix entry.
+        flows = self._link_elems[FlowLink]
+        directions = {(link.dest_node, link.src_node) for link in flows}
+        if len(directions) != len(flows):
+            raise ValueError('Parallel FlowLink objects in the same direction are not supported.')
+        flow_pairs = {frozenset(pair) for pair in directions}
         if any(frozenset((link.elem0, link.elem1)) in flow_pairs
                for link in self._link_elems[CondLink]):
             raise ValueError('A CondLink and a FlowLink cannot connect the same pair of nodes.')

@@ -42,3 +42,17 @@ def test_flow_requires_a_material_endpoint():
         FlowLink(BoundNode(20.), BoundNode(30.), 1.)
     with pytest.raises(ValueError, match='at least one MatlNode'):
         Network(model)
+
+
+@pytest.mark.parametrize('rate', [2., lambda dest, src, fluid: 2.])
+def test_duplicate_flow_rejected_but_reverse_allowed(rate):
+    with Model() as model:
+        a = MatlNode(1., fluids.air)
+        b = MatlNode(1., fluids.air)
+        FlowLink(a, b, 1.)
+        FlowLink(b, a, 1.)
+    Network(model)
+    with model:
+        FlowLink(a, b, rate)
+    with pytest.raises(ValueError, match='Parallel FlowLink'):
+        Network(model)

@@ -324,7 +324,8 @@ class FlowLink(BaseLink):
 
     Conductance is volume flow times the mean volumetric heat capacity
     of the material nodes. When one endpoint is a BoundNode, the other
-    endpoint supplies the full volumetric heat capacity.
+    endpoint supplies the full volumetric heat capacity. Each pair of
+    nodes accepts at most one FlowLink in each direction.
 
     Args:
         dest_node: Destination node element
