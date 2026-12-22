@@ -1,7 +1,7 @@
 from bisect import bisect_right
 from dataclasses import dataclass, field
 
-from numpy import ndarray, float64, array, asarray, nan
+from numpy import ndarray, float64, array, isfinite, nan
 
 from thermca.baseelements import ModelElement
 
@@ -30,7 +30,8 @@ class Input(ModelElement):
     Args:
         time_table: The table contains time values in the first column
             and corresponding values of the input variable in the second
-            column. The time values must be increasing.
+            column. Times and values must be finite.
+            Timestamps must be strictly increasing.
             Values are held until the next timestamp. Outside the table,
             the nearest endpoint value is used. Integration restarts at
             value changes so that short pulses cannot be skipped.
@@ -121,11 +122,16 @@ class Input(ModelElement):
     _time_table: ndarray = field(repr=False, init=False)
 
     def __post_init__(self):
-        super().__init__()
         self._value = array(nan)
-        self._time_table = asarray(self.time_table, dtype=float64)
-        if not self._time_table.ndim == 2:
-            raise TypeError("2d sequence in regular array shape expected.")
+        self._time_table = array(self.time_table, dtype=float64)
+        table = self._time_table
+        if table.ndim != 2 or table.shape[1] != 2 or len(table) == 0:
+            raise ValueError("time_table must have at least one row and exactly two columns.")
+        if not isfinite(table).all():
+            raise ValueError("time_table must contain only finite times and values.")
+        if (table[1:, 0] <= table[:-1, 0]).any():
+            raise ValueError("time_table timestamps must be strictly increasing.")
+        super().__init__()
 
     @property
     def value(self):

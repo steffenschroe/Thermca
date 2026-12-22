@@ -26,3 +26,24 @@ def test_short_pulse_and_simultaneous_boundary_jump(method):
     result = net.sim((.45, .5), method=method, progress_bar=False)
     assert result[node].temp()[-1] == pytest.approx(.5)
     assert result[node].heat_src()[-1] == 0.
+
+
+@pytest.mark.parametrize('table', [
+    [], [1, 2], [[0]], [[0, 1, 2]], [[0, 1], [0, 2]], [[2, 1], [1, 2]],
+    [[np.nan, 1]], [[0, np.inf]],
+])
+def test_bad_input_is_never_registered(table):
+    with Model() as model:
+        with pytest.raises(ValueError):
+            Input(table)
+    assert not model._get_all_elems_of_type(Input)
+
+
+def test_time_span_validation_preserves_initial_state_evaluation():
+    with Model() as model:
+        Node(1.)
+    net = Network(model)
+    for span in [(1, 0), (0, np.inf), (np.nan, 1)]:
+        with pytest.raises(ValueError, match='time_span'):
+            net.sim(span)
+    np.testing.assert_array_equal(net.sim((1, 1)).time(), [1])

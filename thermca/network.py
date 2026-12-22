@@ -8,7 +8,7 @@ import warnings
 from typing import Union, Tuple, List
 from functools import wraps
 
-from numpy import zeros, ones, mean, array, int64, float64, hstack, arange, unique, ndarray, add
+from numpy import zeros, ones, mean, array, int64, float64, hstack, arange, unique, ndarray, add, isfinite
 from scipy import sparse
 
 from thermca.baseelements import check_capacities
@@ -1112,7 +1112,8 @@ class Network:
         """Runs the model simulation over time.
 
         Args:
-            time_span: Points in time for start and end of simulation.
+            time_span: Finite start and end times in ascending order.
+                Equal times return the initial state only.
                 If start >= end only the initial state of the network
                 is saved in the results.
             rel_tol: The solver keeps the local error estimates less
@@ -1136,6 +1137,8 @@ class Network:
         if len(time_span) != 2:
             raise ValueError("time_span must be a sequence of length 2")
         time_span = float(time_span[0]), float(time_span[1])
+        if not all(isfinite(time_span)) or time_span[1] < time_span[0]:
+            raise ValueError("time_span requires finite times with start <= end.")
         self.time = time_span[0]
         if time_span[1] > time_span[0]:
             if progress_bar:
