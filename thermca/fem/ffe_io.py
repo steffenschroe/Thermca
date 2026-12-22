@@ -1,6 +1,7 @@
 from numpy import diff, ndarray, repeat, zeros
 from scipy.sparse import diags
 
+from thermca.baseelements import check_capacities
 from thermca.fem.fe_system import FESystem
 from thermca._utils.sparse import sparse_diag_dot_dense
 
@@ -64,6 +65,7 @@ class FFEIO:
         """Update temperature dependent material properties"""
         fe_sys = self.fe_sys
         fe_sys.update_material_properties(body_temps)
+        check_capacities(fe_sys.M_diag)
         self.M_inv.data = 1.0 / fe_sys.M_diag
         self.B = sparse_diag_dot_dense(self.M_inv.data, fe_sys.Qs)
         # Film matrices are diagonal M_inv @ diag(Qs[:, surface]). Their

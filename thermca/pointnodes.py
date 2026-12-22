@@ -34,10 +34,10 @@ class Node(ModelElement):
     _net_dat: NetDat = field(init=False, repr=False)
 
     def __post_init__(self):
-        super().__init__()
         self.init_temp = float(self.init_temp)
         if not (isfinite(self.capy) and self.capy > 0.0):
-            ValueError("'capy' must be finite and greater than zero!")
+            raise ValueError("'capy' must be finite and greater than zero!")
+        super().__init__()
         self._net_dat = NetDat(
             posn=array(self.posn),
             dock_lctn=array([0.0, 0.0, 0.0]),

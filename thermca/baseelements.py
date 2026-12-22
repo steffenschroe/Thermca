@@ -3,7 +3,7 @@
 from __future__ import annotations
 from dataclasses import dataclass
 
-from numpy import ndarray
+from numpy import ndarray, isfinite
 
 
 class ModelElement:
@@ -23,6 +23,12 @@ class NetDat:
     posn: ndarray
     dock_lctn: ndarray
     areas: ndarray | None = None
+
+
+def check_capacities(values):
+    """Only dynamic degrees of freedom have an invertible heat capacity."""
+    if not (isfinite(values) & (values > 0.)).all():
+        raise ValueError("Dynamic thermal capacities must be finite and greater than zero.")
 
 
 def check_name(name):

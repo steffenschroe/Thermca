@@ -5,6 +5,8 @@ import pytest
 from thermca import (
     Model,
     Node,
+    MatlNode,
+    Solid,
     BoundNode,
     StatNode,
     HeatSource,
@@ -188,7 +190,7 @@ def test_isolated_temperature_dependent_source_has_representable_root_bracket():
     np.testing.assert_allclose(abs(result[stat].temp()), np.sqrt(2.0), rtol=2e-16)
 
 
-@pytest.mark.parametrize('kind', ['empty', 'boundaries', 'stationary', 'zero_capacity'])
+@pytest.mark.parametrize('kind', ['empty', 'boundaries', 'stationary'])
 def test_network_without_thermal_capacity_is_rejected(kind):
     with Model() as model:
         if kind != 'empty':
@@ -197,9 +199,39 @@ def test_network_without_thermal_capacity_is_rejected(kind):
                 stat = StatNode()
                 CondLink(stat, sink, cond=lambda a, b, m: 1.0 + a / 100.0)
                 HeatSource(stat, heat=1.0)
-            elif kind == 'zero_capacity':
-                CondLink(Node(capy=0.0), sink, cond=1.0)
     with pytest.raises(
         ValueError, match='Networks without thermal capacities are not supported'
     ):
         Network(model)
+
+
+@pytest.mark.parametrize('bad', [0., -1., np.nan, np.inf, -np.inf])
+def test_bad_capacity_rejected_before_registration_and_after_mutation(bad):
+    with Model() as model:
+        Node(1.)
+        with pytest.raises(ValueError, match='capy'):
+            Node(bad)
+        other = Node(2.)
+    Network(model)
+    other.capy = bad
+    with pytest.raises(ValueError, match='Dynamic thermal capacities'):
+        Network(model)
+
+
+def test_material_capacity_cannot_be_masked_by_another_node():
+    with Model() as model:
+        Node(1.)
+        MatlNode(1., Solid(condy=1., dens=1., spec_heat=-1.))
+    with pytest.raises(ValueError, match='Dynamic thermal capacities'):
+        Network(model)
+
+
+def test_temperature_dependent_capacity_checked_before_inversion():
+    matl = Solid(condy=1., dens=1., spec_heat=[[0., 1.], [1., 0.]])
+    with Model() as model:
+        node = MatlNode(1., matl, temp_dependent=True)
+    net = Network(model)
+    temps = net.init_temp.copy()
+    temps[net.elem_idx[node]] = 1.
+    with pytest.raises(ValueError, match='Dynamic thermal capacities'):
+        net._set_time_dependent_properties(0., temps, [], [], [])

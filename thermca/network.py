@@ -8,9 +8,10 @@ import warnings
 from typing import Union, Tuple, List
 from functools import wraps
 
-from numpy import zeros, ones, mean, array, int64, float64, hstack, arange, unique, ndarray, add, isfinite
+from numpy import zeros, ones, mean, array, int64, float64, hstack, arange, unique, ndarray, add
 from scipy import sparse
 
+from thermca.baseelements import check_capacities
 from thermca.pointnodes import Node, StatNode, MatlNode, BoundNode
 from thermca.fem.fe_part import FEPart, FEPartSurf
 from thermca.fem.fe_system import FESystem
@@ -283,9 +284,13 @@ class Network:
 
         free_capacities = self.capy[:self._free_temp_lgth]
         capacity_arrays = [free_capacities] + [system.M_diag for system in fe_syss + lp_syss]
-        if not any(((values > 0.) & isfinite(values)).any() for values in capacity_arrays):
+        # Stationary nodes and boundary temperatures have no dynamic equation.
+        if not any(values.size for values in capacity_arrays):
             raise ValueError('Networks without thermal capacities are not supported; '
                              'at least one free node or part must have a positive finite capacity.')
+
+        for values in capacity_arrays:
+            check_capacities(values)
 
         run_cond_idxs0 = []
         run_cond_idxs1 = []
@@ -935,7 +940,10 @@ class Network:
             condy[idx] = matl.condy_interp(matl_temp)
         # Capacity of solid elements and MatlNodes
         capy_idxs = self._all_temp_dependent_capy_idxs
-        self.capy[capy_idxs] = self._vol[capy_idxs] * vol_capy[capy_idxs]
+        if capy_idxs.size:
+            capacities = self._vol[capy_idxs] * vol_capy[capy_idxs]
+            check_capacities(capacities)
+            self.capy[capy_idxs] = capacities
         # Weights average only the material endpoints of each flow.
         data_idxs, idxs0, idxs1, weighted_flow = self._flow_link_data
         cond_data[data_idxs] = weighted_flow * (vol_capy[idxs0] + vol_capy[idxs1])

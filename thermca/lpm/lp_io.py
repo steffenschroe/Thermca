@@ -1,6 +1,7 @@
 from scipy.sparse import diags
 from numpy import ndarray, zeros, add, int64, diff, repeat
 
+from thermca.baseelements import check_capacities
 from thermca.lpm.lp_system import LPSystem, series_conductance
 
 
@@ -71,6 +72,7 @@ class LPIO:
         """Update temperature dependent material properties"""
         lp_sys = self.lp_sys
         lp_sys.update_material_properties(body_temps)
+        check_capacities(lp_sys.M_diag)
         self._marg_material_changed = True
         self.material_version += 1
         self.M_inv.data = 1.0 / lp_sys.M_diag
