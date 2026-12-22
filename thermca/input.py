@@ -1,11 +1,12 @@
 from bisect import bisect_right
 from dataclasses import dataclass, field
 
-from numpy import ndarray, float64, array, isfinite, nan
+from numpy import array, float64, isfinite, nan, ndarray
 
 from thermca.baseelements import ModelElement
 
-@dataclass
+
+@dataclass(eq=False)
 class Input(ModelElement):
     """Time changing input variables
 
@@ -13,26 +14,19 @@ class Input(ModelElement):
     can take any course over time. The course is specified by a series
     of timestamps and corresponding values.
 
-    At the start of eachsimulation time step, the last available value
-    for the given simulation time is searched and saved in the `value`
-    property. It can then be used by multiple model elements or library
-    functions. The expensive search is only carried out once in this
-    way.
-
-    During model building, time dependent properties can be parametrised
-    with the `value` attribute of the `Input`. This `value` is a mutable
-    numpy array scalar. Some attributes of library functions can receive
-    such a time chanching varable. Further, the `BoundNode` element,
-    whitch defines temperature boundary conditions, can receive a time
-    dependent function. The `get_value` method of the `Input` can be
-    passed to it.
+    Pass an Input directly to a boundary temperature, source or link.
+    The solver updates its value before evaluating callbacks. Library
+    functions that capture a mutable scalar can still use input.value.
 
     Args:
         time_table: The table contains time values in the first column
             and corresponding values of the input variable in the second
             column. Times and values must be finite.
             Timestamps must be strictly increasing.
-            Values are held until the next timestamp. Outside the table,
+        name: Display name
+        interpolation: 'previous' holds each value until the next timestamp.
+            'linear' interpolates between samples. 'nearest' changes at the
+            midpoint, with ties going to the later sample. Outside the table,
             the nearest endpoint value is used. Integration restarts at
             value changes so that short pulses cannot be skipped.
 
@@ -55,7 +49,7 @@ class Input(ModelElement):
         >>>         name='environment temperatures'
         >>>     )
         >>>     environment = BoundNode(
-        >>>         temp=env_temp.get_value,  # Given as function
+        >>>         temp=env_temp,
         >>>         name='environment',
         >>>     )
 
@@ -108,7 +102,7 @@ class Input(ModelElement):
         >>>     )
         >>>     HeatSource(
         >>>         disc.surf.outer,
-        >>>         heat=lambda temp: cutting_heat.value,
+        >>>         heat=cutting_heat,
         >>>     )
 
         Further information in the cutting_disc example
@@ -116,22 +110,36 @@ class Input(ModelElement):
 
     time_table: ndarray | list
     name: str = ""
+    interpolation: str = 'previous'
     _old_time: float = field(repr=False, default=float("-inf"))
     _old_idx: int = field(repr=False, default=0)
     _value: ndarray = field(repr=False, init=False)
     _time_table: ndarray = field(repr=False, init=False)
 
     def __post_init__(self):
+        if self.interpolation not in ('previous', 'linear', 'nearest'):
+            raise ValueError("interpolation must be previous, linear or nearest.")
         self._value = array(nan)
         self._time_table = array(self.time_table, dtype=float64)
         table = self._time_table
         if table.ndim != 2 or table.shape[1] != 2 or len(table) == 0:
-            raise ValueError("time_table must have at least one row and exactly two columns.")
+            raise ValueError(
+                "time_table must have at least one row and exactly two columns."
+            )
         if not isfinite(table).all():
             raise ValueError("time_table must contain only finite times and values.")
         if (table[1:, 0] <= table[:-1, 0]).any():
             raise ValueError("time_table timestamps must be strictly increasing.")
+        self._times = table[:, 0]
+        if self.interpolation == 'nearest':
+            # Use the same switch times for evaluation and solver restarts.
+            self._times = self._times.copy()
+            self._times[1:] = table[:-1, 0] / 2 + table[1:, 0] / 2
         self._register()
+
+    def __call__(self, *args):
+        """Accept the argument list of any thermal element callback."""
+        return self._value.item()
 
     @property
     def value(self):
@@ -142,9 +150,11 @@ class Input(ModelElement):
         return self._value
 
     def _change_times(self):
-        """Return only actual jumps of the piecewise constant signal."""
-        times, values = self._time_table[:, :2].T
-        return times[1:][values[1:] != values[:-1]]
+        """Include linear knots so even a short triangular pulse is resolved."""
+        if self.interpolation == 'linear':
+            return self._times
+        values = self._time_table[:, 1]
+        return self._times[1:][values[1:] != values[:-1]]
 
     def _set_time(self, time):
         """Called by the simulation routine to set the time dependent
@@ -156,6 +166,14 @@ class Input(ModelElement):
         else:
             lo = 0
         self._old_time = time
-        self._old_idx = max(0, bisect_right(self._time_table[:, 0], time, lo=lo) - 1)
-        self.value.real = self._time_table[self._old_idx, 1]
-
+        self._old_idx = max(0, bisect_right(self._times, time, lo=lo) - 1)
+        i = self._old_idx
+        value = self._time_table[i, 1]
+        if (
+            self.interpolation == 'linear'
+            and i + 1 < len(self._times)
+            and time > self._times[i]
+        ):
+            fraction = (time - self._times[i]) / (self._times[i + 1] - self._times[i])
+            value += fraction * (self._time_table[i + 1, 1] - value)
+        self.value.real = value

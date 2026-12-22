@@ -47,3 +47,28 @@ def test_time_span_validation_preserves_initial_state_evaluation():
         with pytest.raises(ValueError, match='time_span'):
             net.sim(span)
     np.testing.assert_array_equal(net.sim((1, 1)).time(), [1])
+
+
+@pytest.mark.parametrize('mode,energy', [('previous', 2.), ('linear', 3.), ('nearest', 3.)])
+def test_direct_input_shared_by_source_and_boundary(mode, energy):
+    with Model() as model:
+        power = Input([[0., 0.], [2., 2.], [3., 0.]], interpolation=mode)
+        body = Node(1.)
+        HeatSource(body, power)
+        ambient = BoundNode(power)
+    result = Network(model).sim((0., 4.), progress_bar=False)
+    assert result[body].temp()[-1] == pytest.approx(energy)
+    np.testing.assert_allclose(result[body].heat_src(), result[ambient].temp())
+
+
+def test_independent_inputs_on_links_and_sources():
+    from thermca import CondLink
+    with Model() as model:
+        body = Node(1.)
+        link = CondLink(body, BoundNode(Input([[0., 10.]])), Input([[0., 2.]]))
+        HeatSource(body, Input([[0., 3.]]))
+    result = Network(model).sim((0., 0.))
+    assert result[link].cond()[0] == 2.
+    assert result[body].heat_src()[0] == 3.
+    with pytest.raises(ValueError, match='interpolation'):
+        Input([[0., 1.]], interpolation='unknown')

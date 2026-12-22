@@ -3,23 +3,41 @@
 from itertools import product
 from time import perf_counter as time_now
 
+import numba as nb
+
 # fmt: off
 from numpy import (
-    array, arange, vstack, hstack, full, sum as asum, nonzero, isclose, add, dtype,
-    float64, isfinite, finfo, minimum, nextafter, inf, signbit, where
+    add,
+    arange,
+    array,
+    dtype,
+    finfo,
+    float64,
+    full,
+    hstack,
+    inf,
+    isclose,
+    isfinite,
+    minimum,
+    nextafter,
+    nonzero,
+    signbit,
+    vstack,
+    where,
 )
+from numpy import sum as asum
+from scipy.integrate import LSODA, RK23, RK45
+from scipy.optimize import OptimizeResult, root
+
 # fmt: on
 from scipy.sparse import csr_matrix, diags
-from scipy.integrate import RK23, RK45, LSODA
-from scipy.optimize import OptimizeResult, root
-import numba as nb
 
 try:
     from sparse_dot_mkl import sparse_qr_solve_mkl
 except ImportError:
     sparse_qr_solve_mkl = None
 
-from thermca._utils.sparse import to_csr_data_idxs, csr_sub_matrix, sparse_dot
+from thermca._utils.sparse import csr_sub_matrix, sparse_dot, to_csr_data_idxs
 from thermca.resultdata import _ResultCollector
 
 
@@ -47,12 +65,13 @@ def _power_tolerance(scale, temperatures, conductance, sources):
     # A few temperature ulps can dominate nearly isothermal, unloaded ports.
     # Cap this allowance at 1 pW and, for loaded nodes, at a fraction of the load.
     roundoff = (4 * finfo(float64).eps * abs(temperatures)) * abs(conductance)
-    cap = where(sources != 0., minimum(1e-12, 1e-11 * abs(sources)), 1e-12)
+    cap = where(sources != 0.0, minimum(1e-12, 1e-11 * abs(sources)), 1e-12)
     return 1e-11 * scale + minimum(roundoff, cap)
 
 
 def _solve_stationary_balance(balance, initial, neighbor_seeds, sources):
     """Solve for stationary temperatures and leave the network at the accepted state."""
+
     def seeds():
         yield initial
         for candidate in product(*neighbor_seeds()):
@@ -69,50 +88,68 @@ def _solve_stationary_balance(balance, initial, neighbor_seeds, sources):
             continue
         if not all(isfinite(reference)) or not all(isfinite(initial_conductance)):
             continue
-        zero = reference == 0.
+        zero = reference == 0.0
         reference[zero] = abs(initial_conductance[zero])
-        reference[reference == 0.] = 1.
+        reference[reference == 0.0] = 1.0
 
         def residual(temperatures):
             return balance(temperatures, power_only=True) / reference
 
         domain_failure = False
-        for offset in (0., 1., -1., 10., -10., 100., -100., 1000., -1000.):
+        for offset in (0.0, 1.0, -1.0, 10.0, -10.0, 100.0, -100.0, 1000.0, -1000.0):
             try:
                 solution = root(residual, seed + offset, options={'xtol': 1e-10})
                 t = solution.x
                 error, scale, conductance = balance(t)
-                if not all(isfinite(t) & isfinite(error) & isfinite(scale) & isfinite(conductance)):
+                if not all(
+                    isfinite(t)
+                    & isfinite(error)
+                    & isfinite(scale)
+                    & isfinite(conductance)
+                ):
                     domain_failure = True
                     continue
                 tolerance = _power_tolerance(scale, t, conductance, sources())
                 balanced = abs(error) <= tolerance
                 # An isolated source must vanish or bracket zero within one
                 # representable temperature step, with only a small residual.
-                isolated = (conductance == 0.) & (error != 0.)
+                isolated = (conductance == 0.0) & (error != 0.0)
                 balanced[isolated] = False
                 for i in nonzero(isolated & (abs(error) <= 1e-11 * reference))[0]:
                     for direction in (-inf, inf):
                         probe = t.copy()
                         probe[i] = nextafter(t[i], direction)
                         other = balance(probe, power_only=True)[i]
-                        if isfinite(other) and (other == 0. or signbit(other) != signbit(error[i])):
+                        if isfinite(other) and (
+                            other == 0.0 or signbit(other) != signbit(error[i])
+                        ):
                             balanced[i] = True
                             break
                 if all(balanced):
                     if isolated.any():
                         balance(t)
                     return
-                precision_limited |= bool(((~balanced) & (conductance != 0.) &
-                    (abs(error) <= 4 * finfo(float64).eps * abs(t) * abs(conductance))).any())
+                precision_limited |= bool(
+                    (
+                        (~balanced)
+                        & (conductance != 0.0)
+                        & (
+                            abs(error)
+                            <= 4 * finfo(float64).eps * abs(t) * abs(conductance)
+                        )
+                    ).any()
+                )
             except (ValueError, FloatingPointError, OverflowError) as exc:
                 last_error = exc
                 domain_failure = True
         if not domain_failure:
             break
     reason = ' at floating-point temperature precision' if precision_limited else ''
-    raise RuntimeError('Nonlinear stationary temperatures did not converge to a physical heat balance'
-                       + reason + '.') from last_error
+    raise RuntimeError(
+        'Nonlinear stationary temperatures did not converge to a physical heat balance'
+        + reason
+        + '.'
+    ) from last_error
 
 
 def transient_solution(
@@ -273,10 +310,15 @@ def transient_solution(
             net_temp[mor_io.surf_net_idxs] = mean_surf_temps
 
         if net._nonlinear_stationary:
+
             def balance(temperatures, *, power_only=False):
                 net_temp[stationary_elem_idxs] = temperatures
                 set_time_dep_prps(
-                    time, net_temp, lp_solve_temp, fe_solve_temp, mor_solve_temp,
+                    time,
+                    net_temp,
+                    lp_solve_temp,
+                    fe_solve_temp,
+                    mor_solve_temp,
                     assemble_state_matrices=False,
                 )
                 return net._stationary_heat_balance(
@@ -292,30 +334,55 @@ def transient_solution(
                     initial[i] = net_temp[neighbors].mean()
 
             def neighbor_seeds():
-                return [tuple(dict.fromkeys(net_temp[neighbors])) if neighbors.size else (initial[i],)
-                        for i, neighbors in enumerate(net._stationary_neighbors)]
+                return [
+                    tuple(dict.fromkeys(net_temp[neighbors]))
+                    if neighbors.size
+                    else (initial[i],)
+                    for i, neighbors in enumerate(net._stationary_neighbors)
+                ]
 
-            _solve_stationary_balance(balance, initial, neighbor_seeds,
-                                      lambda: heat_src[stationary_elem_idxs])
+            _solve_stationary_balance(
+                balance, initial, neighbor_seeds, lambda: heat_src[stationary_elem_idxs]
+            )
             # Complete the matrices using the coefficients from the accepted balance.
             net._assemble_part_state_matrices()
         else:
-            set_time_dep_prps(time, net_temp, lp_solve_temp, fe_solve_temp, mor_solve_temp)
+            set_time_dep_prps(
+                time, net_temp, lp_solve_temp, fe_solve_temp, mor_solve_temp
+            )
             if stationary_elem_idxs.size:
-                power, scale, conductance = net._stationary_heat_balance(net_temp, lp_solve_temp)
-                disconnected = conductance == 0.
-                if any(power[disconnected] != 0.):
-                    raise RuntimeError('Stationary node has nonzero heat input and zero conductance.')
+                power, scale, conductance = net._stationary_heat_balance(
+                    net_temp, lp_solve_temp
+                )
+                disconnected = conductance == 0.0
+                if any(power[disconnected] != 0.0):
+                    raise RuntimeError(
+                        'Stationary node has nonzero heat input and zero conductance.'
+                    )
                 connected = ~disconnected
-                net_temp[stationary_elem_idxs[connected]] += power[connected] / conductance[connected]
+                net_temp[stationary_elem_idxs[connected]] += (
+                    power[connected] / conductance[connected]
+                )
                 temperatures = net_temp[stationary_elem_idxs]
                 sources = heat_src[stationary_elem_idxs]
-                uncertainty = (4 * finfo(float64).eps * abs(temperatures)) * abs(conductance)
-                if any(uncertainty > _power_tolerance(0., temperatures, conductance, sources)):
-                    error, scale, conductance = net._stationary_heat_balance(net_temp, lp_solve_temp)
-                    if any(abs(error) > _power_tolerance(scale, temperatures, conductance, sources)):
-                        raise RuntimeError('Stationary heat balance cannot be resolved at '
-                                           'floating-point temperature precision.')
+                uncertainty = (4 * finfo(float64).eps * abs(temperatures)) * abs(
+                    conductance
+                )
+                if any(
+                    uncertainty
+                    > _power_tolerance(0.0, temperatures, conductance, sources)
+                ):
+                    error, scale, conductance = net._stationary_heat_balance(
+                        net_temp, lp_solve_temp
+                    )
+                    if any(
+                        abs(error)
+                        > _power_tolerance(scale, temperatures, conductance, sources)
+                    ):
+                        raise RuntimeError(
+                            'Stationary heat balance cannot be resolved at '
+                            'floating-point temperature precision.'
+                        )
         net._update_lp_link_temperatures(net_temp, lp_solve_temp)
         # FE inputs must see the newly solved stationary-node temperatures.
         net._update_fe_link_temperatures(net_temp, lp_solve_temp)
@@ -354,8 +421,11 @@ def transient_solution(
             # Heat flux density as inputs
             surf_flux = heat_src[lp_io.surf_net_idxs] / lp_io.lp_sys.surf_areas
             flow = (lp_io.lp_sys.Qs @ surf_flux).ravel()
-            inputs = (lp_io.link_temps if lp_io.link_temps is not None
-                      else net_temp[lp_io.link_elem_net_idxs])
+            inputs = (
+                lp_io.link_temps
+                if lp_io.link_temps is not None
+                else net_temp[lp_io.link_elem_net_idxs]
+            )
             flow += (lp_io.L_film_margs @ inputs).ravel()
             B = lp_io.M_inv.data * flow
             temp_deriv.append(B - sparse_dot(lp_io.A, part_temp))
@@ -408,7 +478,7 @@ def transient_solution(
         nonlocal result_step, next_result_coll_step, old_times
 
         scheduled = next_result_coll_step == result_step
-        if scheduled or time in jumps or isclose(time, time_span[1]):
+        if scheduled or time in jumps or time in knots or isclose(time, time_span[1]):
             io_temp = solve_temp[u_lgth:]
             if time in jumps:
                 # Temperatures of dynamic nodes are continuous. Keep both sides
@@ -441,10 +511,12 @@ def transient_solution(
     update_time_derivative(time_span[0], init_temps)
     store_results(net, time_span[0], net_temp, io_init_temps, result_collector)
     start, end = time_span
-    jumps = {t for signal in net._inputs for t in signal._change_times()
-             if start < t <= end}
+    jumps, knots = set(), set()
+    for signal in net._inputs:
+        points = knots if signal.interpolation == 'linear' else jumps
+        points.update(t for t in signal._change_times() if start < t <= end)
     state = init_temps
-    for stop in sorted(jumps | {end}):
+    for stop in sorted(jumps | knots | {end}):
         if stop <= start:
             continue
         # The final derivative of this interval must still see the old input.
@@ -457,11 +529,17 @@ def transient_solution(
                 return update_time_derivative(min(time, left_limit), temperatures)
 
         segment_options = options.copy()
-        if jumps and options.get('first_step') is not None:
+        if (jumps or knots) and options.get('first_step') is not None:
             segment_options['first_step'] = min(options['first_step'], stop - start)
         ode_result = simple_solve_ivp(
-            derivative, (start, stop), state, method,
-            step_end_func=step_end_func, rtol=rel_tol, atol=abs_tol, **segment_options,
+            derivative,
+            (start, stop),
+            state,
+            method,
+            step_end_func=step_end_func,
+            rtol=rel_tol,
+            atol=abs_tol,
+            **segment_options,
         )
         if not ode_result.success:
             raise Exception("Solver failed" + ode_result.message)
@@ -539,11 +617,19 @@ def store_results(net, time, net_temp, io_temp, res_collector):
         lp_states = io_temp.view(res_collector.io_temp_dt)[0]['lp']
         for i, io in enumerate(net._lp_ios):
             body_temp = lp_states[str(i)]
-            inputs = io.link_temps if io.link_temps is not None else net_temp[io.link_elem_net_idxs]
+            inputs = (
+                io.link_temps
+                if io.link_temps is not None
+                else net_temp[io.link_elem_net_idxs]
+            )
             lp_link_temps.append(inputs.copy() if io.link_temps is not None else inputs)
-            for j, (src, dst) in enumerate(zip(io.link_self_net_idxs, io.link_elem_net_idxs)):
+            for j, (src, dst) in enumerate(
+                zip(io.link_self_net_idxs, io.link_elem_net_idxs)
+            ):
                 if (dst, src) not in lp_heats:
-                    lp_heats[src, dst] = float(io.L_film_margs[:, j] @ (body_temp - inputs[j]))
+                    lp_heats[src, dst] = float(
+                        io.L_film_margs[:, j] @ (body_temp - inputs[j])
+                    )
         res_collector.lp_link_temps.append(lp_link_temps)
     res_collector.lp_link_heats.append(lp_heats)
     if net._lp_ios:
