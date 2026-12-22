@@ -8,6 +8,37 @@ Model building
 Model
 =====
 .. autoclass:: thermca.Model
+    :members:
+
+Reusable components
+===================
+
+.. autoclass:: thermca.Component
+    :members:
+
+Each instance builds a fresh set of elements. Expose a node or part surface
+as an attribute to connect it in the parent model. Use the same attributes
+to retrieve results.
+
+.. code-block:: python
+
+    from thermca import Component, Model, Node, HeatSource, CondLink
+
+    class Heater(Component):
+        def build(self, power):
+            self.mount = Node(capy=10.)
+            HeatSource(self.mount, heat=power)
+
+    class Pair(Component):
+        def build(self):
+            self.left = Heater(5.)
+            self.right = Heater(10.)
+            CondLink(self.left.mount, self.right.mount, cond=2.)
+
+    with Model() as model:
+        pair = Pair(name="pair")
+    result = model.validate().sim((0., 10.))
+    temperatures = result[pair.left.mount].temp()
 
 Point nodes
 ===========

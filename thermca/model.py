@@ -98,6 +98,11 @@ class Model:
                 "Got the wrong model context during exit of the with code block."
             )
 
+    @property
+    def children(self):
+        """Direct submodels and components in construction order."""
+        return tuple(self._models)
+
     def __contains__(self, elem):
         """Returns true, if an element is inside the model"""
         return any(elem is item for items in self._elems.values() for item in items) or any(
@@ -175,3 +180,28 @@ class Model:
     @wraps(plot.elements)
     def plot(self, *args, **kwargs):
         return plot.elements(self, *args, **kwargs)
+
+
+class Component(Model):
+    """Reusable submodel with its own elements and child components.
+
+    Override build and assign connection points or result handles to instance
+    attributes. Construction runs build inside this component's model context.
+    The optional name labels the instance. Other arguments go to build.
+    """
+
+    def __init__(self, *args, name=None, **kwargs):
+        parent = Model.reference_stack[-1] if Model.reference_stack else None
+        super().__init__(name=name)
+        try:
+            with self:
+                self.build(*args, **kwargs)
+        except BaseException:
+            # Model registers on construction, before the component is complete.
+            if parent is not None:
+                parent._models.remove(self)
+            raise
+
+    def build(self, *args, **kwargs):
+        """Create this instance's elements, connections and nested components."""
+        raise NotImplementedError("Implement Component.build in a subclass.")
