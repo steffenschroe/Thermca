@@ -1112,6 +1112,9 @@ class Network:
         method='RK45',
         progress_bar: bool = True,
         num_res_skip: int = 0,
+        *,
+        output_times=None,
+        output_interval: float = None,
         **options,
     ) -> Result:
         """Runs the model simulation over time.
@@ -1119,8 +1122,6 @@ class Network:
         Args:
             time_span: Finite start and end times in ascending order.
                 Equal times return the initial state only.
-                If start >= end only the initial state of the network
-                is saved in the results.
             rel_tol: The solver keeps the local error estimates less
                 than abs_threshold + rel_threshold * abs(temp_result).
             abs_tol: The solver keeps the local error estimates less
@@ -1134,7 +1135,13 @@ class Network:
                 solution progress.
             num_res_skip: Number of results to skip over before collecting
                 next result.
-            options: Additional solver options, see https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.solve_ivp.html
+            output_times: Strictly increasing sample times within time_span.
+                Only these times are saved. Later result queries interpolate
+                between saved samples, so include any important input jumps.
+            output_interval: Positive sampling interval in seconds. Includes
+                both endpoints, with a shorter last interval if necessary.
+                Choose one sampling option and leave num_res_skip at zero.
+            options: Solver constructor options such as max_step and first_step.
 
         Returns:
             Simulation results over time
@@ -1144,6 +1151,27 @@ class Network:
         time_span = float(time_span[0]), float(time_span[1])
         if not all(isfinite(time_span)) or time_span[1] < time_span[0]:
             raise ValueError("time_span requires finite times with start <= end.")
+        if 't_eval' in options:
+            raise ValueError("Use output_times instead of t_eval.")
+        if output_interval is not None:
+            if output_times is not None:
+                raise ValueError("Choose either output_times or output_interval.")
+            interval = float(output_interval)
+            if not isfinite(interval) or interval <= 0.:
+                raise ValueError("output_interval must be finite and positive.")
+            start, end = time_span
+            # Multiply integer offsets to avoid cumulative step rounding.
+            grid = start + arange((end - start) / interval) * interval
+            output_times = hstack((grid[grid < end], end))
+        if output_times is not None:
+            output_times = array(output_times, dtype=float64)
+            if (output_times.ndim != 1 or not output_times.size
+                    or not isfinite(output_times).all()
+                    or output_times[0] < time_span[0] or output_times[-1] > time_span[1]
+                    or (output_times[1:] <= output_times[:-1]).any()):
+                raise ValueError("output_times must be finite, increasing and within time_span.")
+            if num_res_skip:
+                raise ValueError("Explicit sampling cannot be combined with num_res_skip.")
         self.time = time_span[0]
         if time_span[1] > time_span[0]:
             if progress_bar:
@@ -1152,7 +1180,7 @@ class Network:
             progress_bar = False
         try:
             result_collector = solver.transient_solution(
-                time_span, self, rel_tol, abs_tol, method, num_res_skip, **options
+                time_span, self, rel_tol, abs_tol, method, num_res_skip, output_times=output_times, **options
             )
         finally:
             if progress_bar:

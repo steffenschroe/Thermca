@@ -1,0 +1,34 @@
+"""Sampling uses the integrator's continuous solution and current inputs."""
+
+import numpy as np
+import pytest
+
+from thermca import HeatSource, Input, Model, Network, Node
+
+
+@pytest.mark.parametrize('method', ['RK23', 'RK45', 'LSODA'])
+def test_output_times(method):
+    with Model() as model:
+        node = Node(1.)
+        HeatSource(node, Input([[0., 0.], [.4, 10.], [.5, 0.]]))
+    times = [.39, .4, .405, .45, .5, .6]
+    result = Network(model).sim((0., 1.), output_times=times, method=method, progress_bar=False)
+    np.testing.assert_array_equal(result.time(), times)
+    np.testing.assert_allclose(result[node].temp(), [0., 0., .05, .5, 1., 1.], atol=1e-10)
+    np.testing.assert_allclose(result[node].heat_src(), [0., 10., 10., 10., 0., 0.])
+
+
+def test_sampling_interval_and_validation():
+    with Model() as model:
+        Node(1.)
+    net = Network(model)
+    result = net.sim((1., 2.), output_interval=.4, progress_bar=False)
+    np.testing.assert_allclose(result.time(), [1., 1.4, 1.8, 2.])
+    np.testing.assert_array_equal(net.sim((1., 1.), output_interval=.1).time(), [1.])
+    for times in ([], [1., 1.], [-1.], [2.], [np.nan], [[0.]]):
+        with pytest.raises(ValueError):
+            net.sim((0., 1.), output_times=times)
+    for options in (dict(output_interval=0.), dict(output_times=[0.], output_interval=1.),
+                    dict(output_interval=1., num_res_skip=1), dict(t_eval=[0.])):
+        with pytest.raises(ValueError):
+            net.sim((0., 1.), **options)

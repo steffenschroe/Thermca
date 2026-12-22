@@ -159,6 +159,7 @@ def transient_solution(
     abs_tol,
     method,
     num_skip,  # Number of results to skip over before collecting next result
+    output_times=None,
     **options,
 ):
     """Simulation with time step control
@@ -472,13 +473,30 @@ def transient_solution(
     old_times = (time_span[0], time_now())
     reuse_accepted_state = method in ('RK45', 'RK23', RK45, RK23)
 
-    def step_end_func(time, solve_temp):
+    samples = iter(()) if output_times is None else iter(output_times)
+    sample = next(samples, None)
+
+    def step_end_func(time, solve_temp, dense_output):
         """Routines after each successful time step"""
 
-        nonlocal result_step, next_result_coll_step, old_times
+        nonlocal result_step, next_result_coll_step, old_times, sample
 
         scheduled = next_result_coll_step == result_step
-        if scheduled or time in jumps or time in knots or isclose(time, time_span[1]):
+        if output_times is not None:
+            # Interpolate dynamic states only. Re-evaluate nonlinear properties
+            # and algebraic temperatures at each actual sampling time.
+            interpolate = None
+            while sample is not None and sample <= time:
+                if sample == time:
+                    state = solve_temp
+                else:
+                    if interpolate is None:
+                        interpolate = dense_output()
+                    state = interpolate(sample)
+                update_state(sample, state)
+                store_results(net, sample, net_temp, state[u_lgth:], result_collector)
+                sample = next(samples, None)
+        elif scheduled or time in jumps or time in knots or isclose(time, time_span[1]):
             io_temp = solve_temp[u_lgth:]
             if time in jumps:
                 # Temperatures of dynamic nodes are continuous. Keep both sides
@@ -509,7 +527,9 @@ def transient_solution(
 
     # # Simulation loop
     update_time_derivative(time_span[0], init_temps)
-    store_results(net, time_span[0], net_temp, io_init_temps, result_collector)
+    if output_times is None or sample == time_span[0]:
+        store_results(net, time_span[0], net_temp, io_init_temps, result_collector)
+        sample = next(samples, None)
     start, end = time_span
     jumps, knots = set(), set()
     for signal in net._inputs:
@@ -572,7 +592,7 @@ def simple_solve_ivp(
             status = -1
             break
         if step_end_func is not None:
-            step_end_func(solver.t, solver.y)
+            step_end_func(solver.t, solver.y, solver.dense_output)
     MESSAGES = {
         0: "The solver successfully reached the end of the integration interval.",
         1: "A termination event occurred.",
