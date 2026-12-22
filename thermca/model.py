@@ -137,6 +137,35 @@ class Model:
             elems = self._get_all_elems_of_type(elem_types)
         return elems
 
+    def _validate_references(self):
+        """Check object identity across this model and all its descendants."""
+        elements = self._get_all_elems_of_types(self._elems)
+        members = {id(element) for element in elements}
+        errors = []
+        for element in elements:
+            for field in ('elem0', 'elem1', 'net_elem', 'surf', 'temp', 'heat',
+                          'flux', 'cond', 'film', 'vol_flow'):
+                value = getattr(element, field, None)
+                if isinstance(value, (Node, MatlNode, StatNode, BoundNode,
+                                      LPPartSurf, FEPartSurf, Input)) and id(value) not in members:
+                    errors.append(
+                        f"{type(element).__name__} {element.name!r} field {field} "
+                        f"references {type(value).__name__} {value.name!r} outside the model"
+                    )
+        if errors:
+            raise ValueError("Invalid model references\n" + "\n".join(errors))
+
+    def validate(self):
+        """Check model references and compile the network without integrating.
+
+        Returns the checked Network for reuse. Raises ValueError for foreign
+        references and propagates network construction errors. Callback
+        behavior and convergence are evaluated only during simulation.
+        """
+        from thermca.network import Network
+
+        return Network(self)
+
     def __str__(self):
         return f"{self.__class__.__name__} '{self.name or ''}'"
 

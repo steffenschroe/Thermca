@@ -97,3 +97,31 @@ def test_callback_examples(element):
     )
     assert example.examples
     doctest.DebugRunner().run(example)
+
+
+def test_validation_collects_foreign_references():
+    from thermca import Input
+
+    with Model():
+        external = Node(1., name='external')
+        power = Input([[0., 1.]], name='power')
+    with Model() as model:
+        local = Node(1.)
+        CondLink(local, external, 1.)
+        HeatSource(local, power)
+    for validate in (model.validate, lambda: Network(model)):
+        with pytest.raises(ValueError) as error:
+            validate()
+        assert 'external' in str(error.value) and 'power' in str(error.value)
+
+
+def test_validate_returns_reusable_network_and_checks_topology():
+    with Model() as model:
+        node = Node(1.)
+        HeatSource(node, 1.)
+    net = model.validate()
+    assert net.sim((0., 1.), progress_bar=False)[node].temp()[-1] == pytest.approx(1.)
+    with model:
+        HeatSource(node, 2.)
+    with pytest.raises(ValueError, match='Only one source'):
+        model.validate()

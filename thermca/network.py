@@ -161,6 +161,7 @@ class Network:
     def __init__(self, model):
         if not isinstance(model, Model):
             raise TypeError('"model" argument must be of type Model')
+        model._validate_references()
         self.model = model
         self.time = None  # Only used during simulation, start value not known now
 
