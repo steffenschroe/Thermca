@@ -40,6 +40,39 @@ to retrieve results.
     result = model.validate().sim((0., 10.))
     temperatures = result[pair.left.mount].temp()
 
+Energy balance
+==============
+
+Use the model above to compare the energy stored in one heater with its
+net input. All energy arrays start at zero and give cumulative joules at
+each saved time in seconds.
+
+.. code-block:: python
+
+    whole = result.energy_balance()
+    left = result.energy_balance(pair.left)
+    print(left.sources[-1], left.links[-1], left.stored[-1])
+    print(whole.residual[-1])
+    stored = result[pair.left.mount].stored_energy()
+
+The left heater supplies 50 J over 10 seconds. Heat from the hotter right
+heater adds to its stored energy. For the pair, this internal transfer
+cancels and the total stored energy increases by 150 J.
+
+The residual is ``sources + links - stored``. Sources include applied heat
+and surface flux. Link energy is positive into the selected model and its
+children. Prescribed temperatures act as external reservoirs. A directed
+``FlowLink`` contributes only at its destination, even for an internal flow.
+For an individual link, ``result[link].energy()`` follows the sign of
+``result[link].heat()``.
+
+Thermca integrates power by the trapezoidal rule over saved times. Coarse
+output can miss short pulses or rapid changes. Check whether the residual
+decreases with a smaller ``output_interval`` before interpreting it as an
+energy loss.
+
+.. autoclass:: thermca.EnergyBalance
+
 Point nodes
 ===========
 .. autoclass:: thermca.Node

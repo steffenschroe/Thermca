@@ -5,6 +5,7 @@ from thermca.links import CondLink, FilmLink, sum_films, FlowLink
 from thermca.input import Input
 from thermca.source import HeatSource, sum_heat, FluxSource
 from thermca.resultdata import Result
+from thermca.energy import EnergyBalance
 from thermca.materials import Solid, Fluid, func_to_table
 from thermca.plot.primitives import NAME, AXES, DEFAULT, BRIGHT
 from thermca.plot.mesh import BODY_POINT_IDX, POINT_IDX
@@ -35,7 +36,7 @@ from thermca.solver import RK23, RK45, LSODA
 __all__ = [
     'Model', 'Component', 'Network', 'Node', 'StatNode', 'MatlNode', 'CondLink',
     'FilmLink', 'sum_films', 'FlowLink', 'Input', 'BoundNode', 'HeatSource', 'sum_heat',
-    'FluxSource', 'Result', 'Solid', 'Fluid', 'func_to_table', 'solids',
+    'FluxSource', 'Result', 'EnergyBalance', 'Solid', 'Fluid', 'func_to_table', 'solids',
     'fluids', 'bearing', 'contact', 'free_conv', 'forced_conv', 'radiation',
     'evaporation', 'combd_film', 'curry', 'ball_screw',
     'Cube', 'Cyl', 'Asm', 'Body', 'Surf', 'ForceConts', 'LPPart', 'LPPartBody',

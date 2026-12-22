@@ -234,6 +234,16 @@ class Result(_TemperaturePlot):
         else:
             raise TypeError('Allowed types are elements or links!')
 
+    def energy_balance(self, model=None):
+        """Return cumulative energies in joules for the network or a submodel.
+
+        The residual is source plus incoming link energy minus stored energy.
+        Power is integrated between saved times. Use sufficiently dense output
+        including both sides of any jumps when selecting explicit samples.
+        """
+        from thermca.energy import balance
+        return balance(self, model)
+
     def time(self):
         """Time stamps for result values"""
         return self._data.times
@@ -367,6 +377,11 @@ class ElementProcessing(_TemperaturePlot):
         return _create_data_frame(
             self.temp, time, lctn, 'Temperature', self.elem_name, self.data
         )
+
+    def stored_energy(self):
+        """Return energy change in joules since the first saved time."""
+        from thermca.energy import stored_energy
+        return stored_energy(self.data, self.elem)
 
     def capy(self, time: ndarray | list[float] = None) -> ndarray:
         """Returns the simulation capacities of the element
@@ -587,6 +602,11 @@ class LinkProcessing:
         else:
             result = interp1d_time(self.data.times, time, heat)
         return result
+
+    def energy(self):
+        """Integrate heat() in joules, preserving its sign at each saved time."""
+        from thermca.energy import integrate
+        return integrate(self.data.times, self.heat())
 
     def heat_frame(self, time: ndarray | list[float] = None) -> DataFrame:
         """Returns a data frame of the heat flow values across the

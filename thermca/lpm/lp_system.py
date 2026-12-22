@@ -81,6 +81,9 @@ class LPSystem:
 
         self.surf_names = surf_names
         self.posns = posns
+        # Retain material ownership for integrating energy from nodal temperatures.
+        self.energy_materials = materials
+        self.energy_material_idxs = node_material_idxs
         self.Mx_diag = Mx_diag
         self.dof = dof  # Number of unknown temperatures
         self._assemble_materials(
