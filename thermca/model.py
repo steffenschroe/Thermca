@@ -43,7 +43,8 @@ class Model:
     +---------------------------+-------------------------------------+
 
     'Model' is implemented as a context manager. Add elements by
-    creating them inside a with block.
+    creating them inside a with block. Models constructed inside that
+    block become submodels. Their elements are included recursively.
 
     Args:
         name: Name of the model
@@ -69,7 +70,7 @@ class Model:
         # fmt: on
 
         if Model.reference_stack:  # If sub-model
-            self._models.append(self)
+            Model.reference_stack[-1]._models.append(self)
 
     @staticmethod
     def _append(elem):
@@ -99,7 +100,9 @@ class Model:
 
     def __contains__(self, elem):
         """Returns true, if an element is inside the model"""
-        return type(elem) in self._elems and (elem in self._elems[type(elem)])
+        return any(elem is item for items in self._elems.values() for item in items) or any(
+            elem in child for child in self._models
+        )
 
     def _get_elems_of_types(self, elem_types):
         """Returns a list of all elements of the specified types from
@@ -119,7 +122,7 @@ class Model:
         """
         elems = list(self._elems[elem_type])
         for submodel in self._models:
-            elems.extend(submodel._elems[elem_type])
+            elems.extend(submodel._get_all_elems_of_type(elem_type))
         return elems
 
     def _get_all_elems_of_types(self, elem_types):
