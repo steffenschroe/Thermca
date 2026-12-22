@@ -82,6 +82,8 @@ def test_part_flux_and_film(mor_dof):
         result = Network(model).sim(
             time_span=(rod.result_times[0], rod.result_times[-1]), method='LSODA'
         )
+        # Capacity is physical and independent of the order reduction.
+        assert allclose(result[cuboid].capy(), cuboid.vol() * Rod.dens * Rod.spec_heat)
         sim_temps = zeros((len(rod.result_times), len(rod.result_lctns)))
         for itime, time in enumerate(rod.result_times):
             sim_temps[itime, :] = result[cuboid].temp(time, rod.result_lctns)

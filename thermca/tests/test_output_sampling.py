@@ -32,3 +32,18 @@ def test_sampling_interval_and_validation():
                     dict(output_interval=1., num_res_skip=1), dict(t_eval=[0.])):
         with pytest.raises(ValueError):
             net.sim((0., 1.), **options)
+
+
+def test_part_capacity_history_tracks_temperature():
+    from thermca import BoundNode, FEPart, FilmLink, Solid
+    from thermca.tests.test_mesh import mesh
+
+    solid = Solid(condy=1., dens=1., spec_heat=[[0., 100.], [1., 2.]])
+    with Model() as model:
+        part = FEPart(mesh=mesh, matl=solid, temp_dependent=True)
+        FilmLink(part.surf.front, BoundNode(50.), 1.)
+    result = Network(model).sim((0., 1.), output_interval=.5, progress_bar=False)
+    history = result[part].capy()
+    assert history[0] == pytest.approx(part.vol())
+    assert history[0] < history[1] < history[2]
+    assert result[part].capy(.25) == pytest.approx(history[:2].mean())

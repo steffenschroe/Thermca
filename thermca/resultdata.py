@@ -65,6 +65,7 @@ class _ResultCollector:
     net_cond_values: list[ndarray] = field(default_factory=list)
     net_clean_cond_values: list[ndarray] = field(default_factory=list)
     io_temps: list[ndarray] = field(default_factory=list)
+    fe_capacities: list[list[float]] = field(default_factory=list)
     lp_M_diagss: list[ndarray] = field(default_factory=list)
     lp_Lss: list[csr_matrix] = field(default_factory=list)
     lp_link_heats: list[dict] = field(default_factory=list)
@@ -389,7 +390,7 @@ class ElementProcessing(_TemperaturePlot):
             part_idx = net._lp_parts.index(elem)
             capy = array([diag[part_idx].sum() for diag in self.data.lp_M_diagss])
         elif isinstance(elem, FEPart):
-            raise NotImplementedError()
+            capy = self.data.fe_capacities[:, net._fe_parts.index(elem)]
         else:
             raise TypeError("Capacity is available for point nodes and parts!")
 
@@ -729,6 +730,7 @@ class ResultData:
         net_heats: Network heat flows
         io_temps: Part temperatures
         io_temp_dt: Recarray datatype for 'io_temps' access
+        fe_capacities: Total capacities in network FE part order
         lp_M_diagss: LPPart capacities
         lp_Lss: LPPart conductance matrices
         lp_link_temps: Accepted input temperatures for LP links at each saved time
@@ -748,6 +750,7 @@ class ResultData:
         net_heats: _CSRHistory,
         io_temps: ndarray,
         io_temp_dt,
+        fe_capacities: ndarray,
         lp_M_diagss: list,
         lp_Lss: list[csr_matrix],
         lp_link_temps: list[list[ndarray]],
@@ -768,6 +771,7 @@ class ResultData:
         self.time_slot_count = len(times)
         self.num_net_nodes = len(net_temps[0])
         self.io_temp_dt = io_temp_dt
+        self.fe_capacities = fe_capacities
         self.lp_M_diagss = lp_M_diagss
         self.lp_Lss = lp_Lss
         self.lp_link_temps = lp_link_temps
@@ -812,6 +816,7 @@ class ResultData:
             net_heats=_CSRHistory(topology, heat_values),
             io_temps=array(collector.io_temps),
             io_temp_dt=collector.io_temp_dt,
+            fe_capacities=array(collector.fe_capacities),
             lp_M_diagss=collector.lp_M_diagss,
             lp_Lss=collector.lp_Lss,
             lp_link_temps=collector.lp_link_temps,

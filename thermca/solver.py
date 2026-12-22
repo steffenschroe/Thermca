@@ -652,6 +652,12 @@ def store_results(net, time, net_temp, io_temp, res_collector):
                     )
         res_collector.lp_link_temps.append(lp_link_temps)
     res_collector.lp_link_heats.append(lp_heats)
+    if net._fe_parts:
+        # Snapshot the physical capacity before another state changes it.
+        # Reduced coordinates do not represent individual thermal masses.
+        res_collector.fe_capacities.append([
+            net.fe_part_to_io[part].fe_sys.M_diag.sum() for part in net._fe_parts
+        ])
     if net._lp_ios:
         lp_M_diag = [lp_io.lp_sys.M_diag.copy() for lp_io in net._lp_ios]
         res_collector.lp_M_diagss.append(lp_M_diag)
