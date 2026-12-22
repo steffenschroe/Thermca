@@ -62,11 +62,11 @@ class HeatSource(ModelElement):
     def __init__(
         self, net_elem: NetElement, heat: Union[float, HeatFunc], name: str = None
     ):
-        super(HeatSource, self).__init__()
         if not isinstance(net_elem, NetElement):
             raise TypeError("Heat can only be fed into point nodes and surfaces!")
         self.net_elem = net_elem
         self.heat = heat
+        self._register()
 
     @classmethod
     def multi(
@@ -124,6 +124,6 @@ class FluxSource(ModelElement):
     ):
         if not isinstance(surf, (LPPartSurf, FEPartSurf)):
             raise TypeError("Heat flux can only be fed into surfaces of parts!")
-        super().__init__()
         self.surf = surf
         self.flux = flux
+        self._register()

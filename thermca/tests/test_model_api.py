@@ -49,3 +49,40 @@ def test_batch_lengths_checked_before_registration():
         assert links.second.elem is nodes[1]
         assert len(CondLink.multi(boundary, nodes, 1)) == 2
         assert len(HeatSource.multi(nodes, 1)) == 2
+
+
+def test_failed_constructors_leave_model_usable():
+    from thermca import FilmLink, FlowLink, MatlNode, fluids
+
+    with Model() as model:
+        node = Node(1.)
+        boundary = BoundNode(20.)
+        with pytest.raises(TypeError):
+            CondLink(node, boundary, float('nan'))
+        with pytest.raises(TypeError):
+            FilmLink(node, boundary, 1.)
+        with pytest.raises(TypeError):
+            FlowLink(node, boundary, 1.)
+        with pytest.raises(TypeError):
+            HeatSource(object(), 1.)
+        with pytest.raises(ValueError):
+            MatlNode(-1., fluids.air)
+        with pytest.raises(ValueError):
+            BoundNode('bad temperature')
+        CondLink(node, boundary, 1.)
+    Network(model)
+
+
+def test_failed_part_does_not_leave_surfaces(monkeypatch):
+    from thermca import LPPart, solids
+    from thermca.lpm.lp_part import LPPartSurf
+    from thermca.tests.test_coupling_consistency import assembly
+
+    def fail(*args, **kwargs):
+        raise ValueError('invalid geometry')
+
+    monkeypatch.setattr('thermca.lpm.lp_part.spatial.KDTree', fail)
+    with Model() as model:
+        with pytest.raises(ValueError, match='invalid geometry'):
+            LPPart(asm=assembly(), matl=solids.steel)
+    assert not model._get_all_elems_of_types([LPPart, LPPartSurf])

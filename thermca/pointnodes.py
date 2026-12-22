@@ -37,11 +37,11 @@ class Node(ModelElement):
         self.init_temp = float(self.init_temp)
         if not (isfinite(self.capy) and self.capy > 0.0):
             raise ValueError("'capy' must be finite and greater than zero!")
-        super().__init__()
         self._net_dat = NetDat(
             posn=array(self.posn),
             dock_lctn=array([0.0, 0.0, 0.0]),
         )
+        self._register()
 
     def __hash__(self):
         return id(self)
@@ -82,7 +82,6 @@ class BoundNode(ModelElement):
     _net_dat: NetDat = field(init=False, repr=False)
 
     def __post_init__(self):
-        super().__init__()
         if not callable(self.temp):
             self.init_temp = float(self.temp)
         self.capy = 0.0
@@ -90,6 +89,7 @@ class BoundNode(ModelElement):
             posn=array(self.posn),
             dock_lctn=array([0.0, 0.0, 0.0]),
         )
+        self._register()
 
     def __hash__(self):
         return id(self)
@@ -119,13 +119,13 @@ class StatNode(ModelElement):
     _net_dat: NetDat = field(init=False, repr=False)
 
     def __post_init__(self):
-        super().__init__()
         self.capy = 0.0
         self.init_temp = 0.0
         self._net_dat = NetDat(
             posn=array(self.posn),
             dock_lctn=array([0.0, 0.0, 0.0]),
         )
+        self._register()
 
     def __hash__(self):
         return id(self)
@@ -164,13 +164,13 @@ class MatlNode(ModelElement):
     _net_dat: NetDat = field(init=False, repr=False)
 
     def __post_init__(self):
-        super().__init__()
         if not (isfinite(self.vol) and self.vol > 0.0):
             raise ValueError("'vol' must be finite and greater than zero!")
         self._net_dat = NetDat(
             posn=array(self.posn),
             dock_lctn=array([0.0, 0.0, 0.0]),
         )
+        self._register()
 
     def __hash__(self):
         return id(self)

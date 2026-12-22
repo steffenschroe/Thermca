@@ -56,7 +56,6 @@ class LPPart(ModelElement):
             raise ValueError("Temperature dependent orthotropic material is not supported!")
         BodyTuple = namedtuple('BodyTuple', bodies)
         self.body = BodyTuple(*(LPPartBody(self, body) for body in bodies.values()))
-        super().__init__()
         lp_blocks, lp_cyls, lp_link_surfs, force_cont_pairs = create_lp_elems(self.asm)
         surf = {
             link_surf.name: LPPartSurf(
@@ -89,6 +88,10 @@ class LPPart(ModelElement):
             posn=array(self.posn),
             dock_lctn=dock_lctn,
         )
+        # A failed part construction must not leave orphan surfaces in the model.
+        self._register()
+        for surface in self.surf:
+            surface._register()
 
     def vol(self):
         """Volume of the part"""
@@ -136,7 +139,6 @@ class LPPartSurf(ModelElement):
     area: callable  # Coupling surface area
 
     def __post_init__(self):
-        super().__init__()
         check_name(self.name)
 
     def _idx(self):

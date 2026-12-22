@@ -36,9 +36,9 @@ class BaseLink(ModelElement):
         if (isinstance(elem0, LPPartSurf) and isinstance(elem1, LPPartSurf)
                 and elem0.part is elem1.part):
             raise ValueError('Links between two surfaces of the same LP part are not supported.')
-        super().__init__()
         self.elem0 = elem0
         self.elem1 = elem1
+        self._register()
 
 
 LinkFunc = Callable[[ndarray, ndarray, Optional[Material]], Union[float, ndarray]]
@@ -102,7 +102,6 @@ class CondLink(BaseLink):
     name: str = ''
 
     def __post_init__(self):
-        super().__init__(elem0=self.elem0, elem1=self.elem1)
         if not (
             isinstance(self.elem0, NetElement) and isinstance(self.elem1, NetElement)
         ):
@@ -114,6 +113,7 @@ class CondLink(BaseLink):
                 "The third argument conductance must be a function "
                 "or a finite float."
             )
+        super().__init__(elem0=self.elem0, elem1=self.elem1)
 
     @classmethod
     def multi(
@@ -278,7 +278,6 @@ class FilmLink(BaseLink):
     name: str = ''
 
     def __post_init__(self):
-        super().__init__(elem0=self.surf, elem1=self.elem)
         if not isinstance(self.surf, PartSurf):
             raise TypeError("The first argument must be a surface of a part!")
         if not isinstance(self.elem, (PartSurf, PointNode)):
@@ -287,6 +286,7 @@ class FilmLink(BaseLink):
             )
         if not (callable(self.film) or isfinite(float(self.film))):
             raise TypeError("The 'film' argument must be a function or a finite float!")
+        super().__init__(elem0=self.surf, elem1=self.elem)
 
     @classmethod
     def multi(
@@ -419,7 +419,6 @@ class FlowLink(BaseLink):
     name: str = ''
 
     def __post_init__(self):
-        super().__init__(elem0=self.dest_node, elem1=self.src_node)
         if not (
             isinstance(self.dest_node, (MatlNode, BoundNode))
             and isinstance(self.src_node, (MatlNode, BoundNode))
@@ -434,3 +433,4 @@ class FlowLink(BaseLink):
                 "The 'vol_flow' argument must be a "
                 "positive finite float or a function."
             )
+        super().__init__(elem0=self.dest_node, elem1=self.src_node)

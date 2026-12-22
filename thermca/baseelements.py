@@ -10,11 +10,12 @@ from numpy import ndarray, isfinite
 class ModelElement:
     """Base for all simulation model elements."""
 
-    def __init__(self):
+    def _register(self):
+        """Register only after the element has been fully initialized."""
         from thermca.model import Model  # Avoid circular dependency
 
         Model._append(self)
-        self.model = Model.reference_stack[-1]  # still needed?
+        self.model = Model.reference_stack[-1]
 
 
 @dataclass

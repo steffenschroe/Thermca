@@ -202,12 +202,15 @@ class FEPart(ModelElement):
             posn=array(self.posn),
             dock_lctn=block_center_point(self._body_mesh.points, tetras),
         )
-        super().__init__()
         surfs = [
             FEPartSurf(self, name, self.init_temp, self.posn)
             for name in self._surf_meshes.block_names
         ]
         self.surf = SfcTuple(*surfs)
+        # A failed part construction must not leave orphan surfaces in the model.
+        self._register()
+        for surface in self.surf:
+            surface._register()
 
     def _resolve_body_materials(self):
         # Validate again at network assembly because matl can change after construction.
@@ -307,7 +310,6 @@ class FEPartSurf(ModelElement):
     _net_dat: NetDat = field(init=False, repr=False)
 
     def __post_init__(self):
-        super().__init__()
         dock_lctn = block_center_point(
             self.part._surf_meshes.points,
             self.part._surf_meshes.cell_blocks[self._idx()],

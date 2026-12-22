@@ -131,7 +131,7 @@ class Input(ModelElement):
             raise ValueError("time_table must contain only finite times and values.")
         if (table[1:, 0] <= table[:-1, 0]).any():
             raise ValueError("time_table timestamps must be strictly increasing.")
-        super().__init__()
+        self._register()
 
     @property
     def value(self):
