@@ -9,7 +9,7 @@ from typing import Union, Callable, Sequence, Optional
 from numpy import ndarray  # for type hints
 from numpy import isfinite
 
-from thermca.materials import Material, Fluid
+from thermca.materials import Material
 from thermca.baseelements import ModelElement, batch_values
 from thermca.pointnodes import StatNode, MatlNode, BoundNode, Node
 from thermca.fem.fe_part import FEPartSurf
@@ -48,51 +48,28 @@ LinkFunc = Callable[[ndarray, ndarray, Optional[Material]], Union[float, ndarray
 class CondLink(BaseLink):
     """Connects two network elements with a thermal conductance
 
-    The thermal conductance is measured in heat flow per surface area
-    and temperature unit (e.g. W/(m²K).
-
-    For specific heat transfer phenomena, conductances can be
-    determined with the help of functions, found in the literature.
-    Thermca provides some of these functions in its libraries.
+    Thermal conductance is heat flow per temperature difference (W/K).
 
     Args:
-        elem0: Part surface or point node element
-        elem1: part surface or point node element
-        cond: Thermal conductance,  which can be given as a scalar or
-            as a function with a specific signature (see below). The
-            function is called in each simulation time step. It
-            calculates the film coefficient dependent on the function
-            arguments time and surface temperatures of both connected
-            elements. Additionally, the temperature dependent
-            behaviour of the materials of the surface film can be
-            considered. In this case the material has to be provided
-            to the 'matl' argument of the link. During simulation, this
-            material is forwarded to the third parameter of the
-            function.
-        matl: Material provided to the link function
+        elem0: Part surface or point node
+        elem1: Part surface or point node
+        cond: Conductance in W/K or a callback returning a scalar or
+            one conductance per link. The solver groups links sharing
+            the same callback and material. It passes arrays of endpoint
+            temperatures and the material, including when it is None.
+        matl: Optional material passed to the callback
         name: Label of the link
 
-    The signature of the film function::
+    Example:
 
-        LinkFunc = Callable[[
-                ndarray,  # Temperatures of the first element
-                ndarray,  # Temperatures of the second element
-                Optional[Material],  # Material or None
-            ],
-            ndarray  # Resulting film coefficient(s)
-        ]
-
-    The function has three default positional arguments for surface
-    temperature, surroundings temperature and material of the film
-    layer. There may be additional arguments in order to influence the
-    film coefficient. These arguments are key word arguments with
-    default values.
-
-    Example::
-
-        # A conductance function with temperature dependency
-        def cond_func(temp0: float, temp1: float):
-            return 4. + (temp0 + temp1)/2. * .001
+        >>> from thermca import Model, Node, BoundNode, CondLink, Network
+        >>> def cond_func(temp0, temp1, matl):
+        ...     return 4. + (temp0 + temp1) / 2. * .001
+        >>> with Model() as model:
+        ...     link = CondLink(Node(1., init_temp=20.), BoundNode(40.), cond_func)
+        >>> result = Network(model).sim((0., 0.))
+        >>> float(result[link].cond()[0])
+        4.03
     """
 
     elem0: NetElement
@@ -194,17 +171,11 @@ class FilmLink(BaseLink):
     Args:
         surf: Coupling surface of a part
         elem: Network element to connect to
-        film: Film coefficient, which can be given as a scalar or as a
-            function with a specific signature (see below). The
-            function is called in each simulation time step. It
-            calculates the film coefficient dependent on the function
-            arguments time and surface temperatures of both connected
-            elements. Additionally, the temperature dependent
-            behaviour of the materials of the surface film can be
-            considered. In this case the material has to be provided
-            to the 'matl' argument of the link. During simulation, this
-            material is forwarded to the third parameter of the
-            function.
+        film: Film coefficient in W/(m^2 K) or a callback receiving
+            arrays of surface and surroundings temperatures followed
+            by the supplied material. Return a scalar or one coefficient
+            per link. For time dependence, read an Input value inside
+            the callback.
         matl: Material provided to the link function
         name: Name of the link
 
@@ -218,57 +189,23 @@ class FilmLink(BaseLink):
             Union[float, ndarray]  # Resulting film coefficient(s)
         ]
 
-    The function has three default positional arguments for surface
-    temperature, surroundings temperature and material of the film
-    layer. There may be additional arguments in order to influence the
-    film coefficient. These arguments are key word arguments with
-    default values.
+    Example:
 
-    Example::
-
-        Creating and using a link function considering temperature
-        dependency.
-
-        >>> from numpy import ndarray
-        >>> from thermca import *
-        ...
-        >>> def link_func(
-        ...     solid_temp: ndarray,
-        ...     fluid_temp: ndarray,
-        ...     fluid: Fluid
-        ... ):
-        ...     return 4. + (solid_temp + fluid_temp)/2. * .001
-        ...
+        >>> from thermca import Model, BoundNode, FilmLink, lp_parts, solids
+        >>> def film_func(solid_temp, fluid_temp, matl):
+        ...     return 4. + (solid_temp + fluid_temp) / 2. * .001
         >>> with Model() as model:
-        ...     block = lp_parts.block()
-        ...     air_node = BoundNode(temp=0.)
-        ...     FilmLink(block.surf.right, air_node, link_func)
+        ...     block = lp_parts.block(matl=solids.glass)
+        ...     air = BoundNode(temp=20.)
+        ...     link = FilmLink(block.surf.right, air, film_func)
 
-    There is a convention in the libraries that the functions that are
-    included will always return 'LinkFunction's'. The functions may have
-    default key word arguments for model parameters. This arguments
-    can be customized during model building by calling the library
-    functions with changed keyword arguments. This is demonstrated
-    below using a library film function for estimating the film
-    coefficient for convection and radiation in rooms. The default
-    emission coefficient of the function is changed to .5. This adjusts
-    the coefficient for a property of a glass surface.
+    Library functions can also create callbacks with customized parameters.
+    Here the surface emission coefficient is set to 0.5.
 
-    Example::
-
-        >>> from thermca import *
-        ...
-        >>> with Model() as model:
-        ...     environment = BoundNode(temp=0.)
-        ...     glass_brick = lp_parts.block(
-        ...         matl=solids.glass,
-        ...         name='glass_brick',
-        ...    )
-        ...    FilmLink(
-        ...        glass_brick.surf.left,
-        ...        environment,
-        ...        film=combd_film.conv_radn_room(emis_coef=.5)
-        ...   )
+        >>> from thermca import combd_film
+        >>> with model:
+        ...     film = combd_film.conv_radn_room(emis_coef=.5)
+        ...     other = FilmLink(block.surf.left, air, film)
     """
 
     surf: PartSurf

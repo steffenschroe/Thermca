@@ -2,7 +2,7 @@
 
 import pytest
 
-from thermca import BoundNode, CondLink, HeatSource, Model, Network, Node
+from thermca import BoundNode, CondLink, FilmLink, HeatSource, Model, Network, Node
 
 
 def test_nested_models_include_descendants_once():
@@ -23,7 +23,7 @@ def test_nested_models_include_descendants_once():
 
 def test_batch_lengths_checked_before_registration():
     import numpy as np
-    from thermca import FilmLink, LPPart, solids
+    from thermca import LPPart, solids
     from thermca.tests.test_coupling_consistency import assembly
 
     with Model() as model:
@@ -52,7 +52,7 @@ def test_batch_lengths_checked_before_registration():
 
 
 def test_failed_constructors_leave_model_usable():
-    from thermca import FilmLink, FlowLink, MatlNode, fluids
+    from thermca import FlowLink, MatlNode, fluids
 
     with Model() as model:
         node = Node(1.)
@@ -86,3 +86,14 @@ def test_failed_part_does_not_leave_surfaces(monkeypatch):
         with pytest.raises(ValueError, match='invalid geometry'):
             LPPart(asm=assembly(), matl=solids.steel)
     assert not model._get_all_elems_of_types([LPPart, LPPartSurf])
+
+
+@pytest.mark.parametrize('element', [BoundNode, CondLink, FilmLink])
+def test_callback_examples(element):
+    import doctest
+
+    example = doctest.DocTestParser().get_doctest(
+        element.__doc__, {}, element.__name__, element.__module__, 0
+    )
+    assert example.examples
+    doctest.DebugRunner().run(example)

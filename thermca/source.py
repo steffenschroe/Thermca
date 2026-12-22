@@ -42,13 +42,11 @@ class HeatSource(ModelElement):
     single power value or function before building the network.
 
     Args:
-        net_elem: Node elements
+        net_elem: Point node or part surface
         heat: Heat (power) that will be fed in to the element. If given
-            as a function, it calculates heat that may depend on mean
-            nodes temperature of the element nodes.
+            as a function, it receives the mean element temperature as
+            a scalar and returns total power in watts.
         name: Label
-
-    If heat is a function, it must have the following signature:
 
     The signature of the heat source function::
 
@@ -107,7 +105,7 @@ class FluxSource(ModelElement):
         flux: Heat flux density on the surface. It is a heat rate
             (power) per unit area. It can be given as a function that
             calculates the heat flux density dependent on the function
-            argument tha contains the nodes temperature of the surface.
+            argument containing the surface node temperatures.
         name: Name
 
     The signature of the heat source function::
@@ -115,7 +113,7 @@ class FluxSource(ModelElement):
         FluxFunc = Callable[[
                 ndarray  #  Surface nodes temperatures
             ],
-            ndarray  # Heat fed into the surface nodes
+            ndarray  # Heat flux density in W/m^2 at the surface nodes
         ]
     """
 

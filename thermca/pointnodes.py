@@ -52,26 +52,22 @@ class BoundNode(ModelElement):
     """Node element with bound temperature.
 
     Args:
-        temp: Bound temperature; The temperature argument can be given
-            as scalar or function. The function sets the temperature
-            dependent on simulation time. Such a function can be
-            created using the 'Input' element. The 'get_value' method
-            of this element is a compatible function that returns a
-            time dependent value.
+        temp: A temperature or a zero-argument callback returning the
+            current temperature, such as Input.get_value.
         posn: Origin position with the x, y and z coordinate; The
             x-axis points to the right, the y-axis points up, and the
             z-axis points toward the viewer.
         name: Name of the node
 
     Example:
-        Using a bound temperature function on a node element;
-        The function produces a temperature step after one second.
+        The prescribed temperature changes after 20 seconds.
 
         >>> from thermca import *
         >>> with Model() as model:
         ...     point_body = Node(capy=1.)
         ...     temp = Input([[0, 1], [20, 25]])
-        ...     BoundNode(point_body, temp=temp.get_value)
+        ...     ambient = BoundNode(temp=temp.get_value)
+        ...     link = CondLink(point_body, ambient, cond=1.)
     """
 
     temp: float | BoundTempFunc
