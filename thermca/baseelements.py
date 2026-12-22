@@ -1,6 +1,7 @@
 """Base model elements"""
 
 from __future__ import annotations
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from numpy import ndarray, isfinite
@@ -23,6 +24,17 @@ class NetDat:
     posn: ndarray
     dock_lctn: ndarray
     areas: ndarray | None = None
+
+
+def batch_values(value, count, name):
+    """Broadcast scalars and validate sequence lengths before registration."""
+    if isinstance(value, str) or not isinstance(value, (Sequence, ndarray)):
+        return (value,) * count
+    if isinstance(value, ndarray) and value.ndim == 0:
+        return (value,) * count
+    if len(value) != count:
+        raise ValueError(f"{name} must contain {count} entries, got {len(value)}.")
+    return value
 
 
 def check_capacities(values):

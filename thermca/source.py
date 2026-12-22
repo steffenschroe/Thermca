@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence as CSequence
 from typing import Sequence, Union, Callable, Tuple
 
 from numpy import ndarray
 
-from thermca.baseelements import ModelElement
+from thermca.baseelements import ModelElement, batch_values
 
 from thermca.pointnodes import StatNode, MatlNode, BoundNode, Node
 from thermca.fem.fe_part import FEPartSurf
@@ -87,15 +86,8 @@ class HeatSource(ModelElement):
         Returns:
             Heat sources
         """
-        # If heats is not iterable every element gets the heat
-        heats = (
-            (heats,) * len(net_elems) if not isinstance(heats, CSequence) else (heats)
-        )
-        labels = (
-            (labels,) * len(net_elems)
-            if (not isinstance(labels, CSequence) or isinstance(labels, str))
-            else (labels)
-        )
+        heats = batch_values(heats, len(net_elems), 'heats')
+        labels = batch_values(labels, len(net_elems), 'labels')
         return tuple(
             HeatSource(elem, heat, name=label)
             for (elem, heat, label) in zip(net_elems, heats, labels)

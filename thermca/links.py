@@ -10,7 +10,7 @@ from numpy import ndarray  # for type hints
 from numpy import isfinite
 
 from thermca.materials import Material, Fluid
-from thermca.baseelements import ModelElement
+from thermca.baseelements import ModelElement, batch_values
 from thermca.pointnodes import StatNode, MatlNode, BoundNode, Node
 from thermca.fem.fe_part import FEPartSurf
 from thermca.lpm.lp_part import LPPartSurf
@@ -141,10 +141,9 @@ class CondLink(BaseLink):
         Returns:
             Created ``CondLinks``
         """
-        conds = (conds,) * len(elems) if not isinstance(conds, CSequence) else (conds)
-        matls = (matls,) * len(elems) if not isinstance(matls, CSequence) else matls
-        if names is None or isinstance(names, str):
-            names = (names,) * len(elems)
+        conds = batch_values(conds, len(elems), 'conds')
+        matls = batch_values(matls, len(elems), 'matls')
+        names = batch_values(names, len(elems), 'names')
         return tuple(
             CondLink(elem, other_dock, cond, matl, name)
             for other_dock, cond, matl, name in zip(elems, conds, matls, names)
@@ -318,27 +317,13 @@ class FilmLink(BaseLink):
         Returns:
             The created 'FilmLink's
         """
+        if isinstance(surfs, CSequence) == isinstance(elems, CSequence):
+            raise TypeError("Exactly one of surfs and elems must be a sequence.")
         if isinstance(surfs, CSequence):
-            link_count = len(surfs)
-            elems = (elems,) * link_count
-        elif isinstance(elems, CSequence):
-            link_count = len(elems)
-            surfs = (surfs,) * link_count
+            pairs = [(surf, elems) for surf in surfs]
         else:
-            raise TypeError("Only one of the first two arguments may be a sequence.")
-        films = (films,) * link_count if not isinstance(films, CSequence) else films
-        matls = (matls,) * link_count if not isinstance(matls, CSequence) else matls
-        if names is None or isinstance(names, str):
-            names = (names,) * len(elems)
-
-        # names needed for the names of the namedtuple that will be returned
-        if tuple_names is None:
-            tuple_names = tuple('link' + str(i) for i in range(link_count))
-        links = [
-            FilmLink(surf, dock, film, matl, name)
-            for surf, dock, film, matl, name in zip(surfs, elems, films, matls, names)
-        ]
-        return namedtuple('MultiLinks', tuple_names)(*links)
+            pairs = [(surfs, elem) for elem in elems]
+        return cls._from_pairs(pairs, films, matls, tuple_names, names, 'MultiLinks')
 
     @classmethod
     def pairs(
@@ -364,21 +349,26 @@ class FilmLink(BaseLink):
         Returns:
             Created 'FilmLinks'
         """
-        elem_pairs = list(elem_pairs)
-        link_count = len(elem_pairs)
-        surfs, docks = zip(*elem_pairs)
-        films = (films,) * link_count if not isinstance(films, CSequence) else films
-        matls = (matls,) * link_count if not isinstance(matls, CSequence) else matls
-        if names is None or isinstance(names, str):
-            names = (names,) * link_count
-        # names needed for the names of the namedtuple that will be returned
+        pairs = [(surf, elem) for surf, elem in elem_pairs]
+        return cls._from_pairs(pairs, films, matls, tuple_names, names, 'PairLinks')
+
+    @classmethod
+    def _from_pairs(cls, pairs, films, matls, tuple_names, names, typename):
+        count = len(pairs)
+        films = batch_values(films, count, 'films')
+        matls = batch_values(matls, count, 'matls')
+        names = batch_values(names, count, 'names')
         if tuple_names is None:
-            tuple_names = tuple('link' + str(i) for i in range(link_count))
+            tuple_names = [f'link{i}' for i in range(count)]
+        # Validate field names and arity before registering the first link.
+        result = namedtuple(typename, tuple_names)
+        if len(result._fields) != count:
+            raise ValueError(f"tuple_names must contain {count} entries.")
         links = [
-            FilmLink(surf, dock, film, matl, name)
-            for surf, dock, film, matl, name in zip(surfs, docks, films, matls, names)
+            cls(surf, elem, film, matl, name)
+            for (surf, elem), film, matl, name in zip(pairs, films, matls, names)
         ]
-        return namedtuple('PairLinks', tuple_names)(*links)
+        return result(*links)
 
 
 VolFlowFunc = Callable[
