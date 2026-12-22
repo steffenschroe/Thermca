@@ -64,6 +64,7 @@ class HeatSource(ModelElement):
             raise TypeError("Heat can only be fed into point nodes and surfaces!")
         self.net_elem = net_elem
         self.heat = heat
+        self.name = name
         self._register()
 
     @classmethod
@@ -124,4 +125,5 @@ class FluxSource(ModelElement):
             raise TypeError("Heat flux can only be fed into surfaces of parts!")
         self.surf = surf
         self.flux = flux
+        self.name = name
         self._register()

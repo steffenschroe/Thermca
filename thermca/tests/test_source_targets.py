@@ -47,3 +47,16 @@ def test_different_surfaces_can_have_separate_sources():
     result = Network(model).sim((0., 0.))
     assert result[part.surf.top].heat_src()[0] == pytest.approx(2.)
     assert result[part.surf.bottom].heat_src()[0] == pytest.approx(3.)
+
+
+def test_direct_and_batch_source_names():
+    with Model():
+        part = panel()
+        heat = HeatSource(part.surf.top, 2., name='motor losses')
+        flux = FluxSource(part.surf.bottom, 3., name='radiation')
+        batch = HeatSource.multi([Node(1.), Node(2.)], 1., labels=['a', 'b'])
+        unnamed = HeatSource(Node(1.), 1.)
+    assert heat.name == 'motor losses'
+    assert flux.name == 'radiation'
+    assert [source.name for source in batch] == ['a', 'b']
+    assert unnamed.name is None
