@@ -234,6 +234,15 @@ class Result(_TemperaturePlot):
         else:
             raise TypeError('Allowed types are elements or links!')
 
+    def to_frame(self, *, component=None, time=None, **quantities):
+        """Collect scalar histories in a time-indexed pandas DataFrame.
+
+        Select elements by quantity or use 'all'. Without selectors, include
+        temperatures, applied heat and link powers. Units are in frame.attrs.
+        """
+        from thermca.tables import collect
+        return collect(self, component, time, quantities)
+
     def energy_balance(self, model=None):
         """Return cumulative energies in joules for the network or a submodel.
 

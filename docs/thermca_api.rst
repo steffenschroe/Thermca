@@ -153,3 +153,12 @@ Result Access
     :inherited-members:
 .. autoclass:: thermca.resultdata.LinkProcessing
     :members:
+
+Collecting histories
+====================
+
+Use ``result.to_frame(temperature=[a, b], heat_flow=link)`` for a pandas
+table indexed by seconds. Select ``temperature="all"`` or restrict the table
+with ``component=part``. Other selectors are ``heat_source``, ``capacity``,
+``conductance``, ``film_coefficient`` and ``heat_flux``. Column units are in
+``frame.attrs["units"]``. Pass ``time=[0, 1, 2]`` to interpolate saved data.

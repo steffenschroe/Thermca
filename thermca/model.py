@@ -103,6 +103,9 @@ class Model:
         """Direct submodels and components in construction order."""
         return tuple(self._models)
 
+    def _includes_model(self, model):
+        return self is model or any(child._includes_model(model) for child in self.children)
+
     def __contains__(self, elem):
         """Returns true, if an element is inside the model"""
         return any(elem is item for items in self._elems.values() for item in items) or any(

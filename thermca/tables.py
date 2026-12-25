@@ -1,0 +1,65 @@
+"""Shared scalar result selectors for tabular evaluation."""
+
+import numpy as np
+
+from thermca.pointnodes import Node, MatlNode, StatNode, BoundNode
+from thermca.links import CondLink, FilmLink, FlowLink
+from thermca.fem.fe_part import FEPart, FEPartSurf
+from thermca.lpm.lp_part import LPPart, LPPartSurf
+
+_DYNAMIC = (Node, MatlNode, LPPart, FEPart)
+_PORTS = (Node, MatlNode, StatNode, BoundNode, LPPartSurf, FEPartSurf)
+_LINKS = (CondLink, FilmLink, FlowLink)
+QUANTITIES = {
+    'temperature': ('temp', 'degC', _PORTS + (LPPart, FEPart)),
+    'capacity': ('capy', 'J/K', _DYNAMIC),
+    'heat_source': ('heat_src', 'W', _PORTS),
+    'heat_flow': ('heat', 'W', _LINKS),
+    'conductance': ('cond', 'W/K', _LINKS),
+    'film_coefficient': ('film', 'W/(m^2 K)', (FilmLink,)),
+    'heat_flux': ('flux', 'W/m^2', (FilmLink,)),
+}
+
+
+def selections(model, quantities):
+    for quantity, selection in quantities.items():
+        if quantity not in QUANTITIES:
+            raise ValueError(f"Unknown result quantity {quantity!r}.")
+        method, unit, types = QUANTITIES[quantity]
+        pool = model._get_all_elems_of_types(types)
+        if isinstance(selection, str) and selection == 'all':
+            selection = pool
+        elif isinstance(selection, types):
+            selection = [selection]
+        indices = {id(element): i for i, element in enumerate(pool)}
+        for element in selection:
+            if id(element) not in indices:
+                raise ValueError(f"Invalid element for {quantity} in this model.")
+            name = element.name or f'{type(element).__name__}_{indices[id(element)]}'
+            yield f'{name}.{quantity}', element, method, unit
+
+
+def collect(result, component, time, quantities):
+    import pandas as pd
+
+    root = result._data.network.model
+    model = root if component is None else component
+    if not root._includes_model(model):
+        raise ValueError("Select the simulated model or a descendant.")
+    times = result.time() if time is None else np.atleast_1d(np.asarray(time, dtype=float))
+    if (times.ndim != 1 or not times.size or not np.isfinite(times).all()
+            or np.any(np.diff(times) < 0) or times[0] < result.time()[0]
+            or times[-1] > result.time()[-1]):
+        raise ValueError("Use ascending times within the saved interval.")
+    if not quantities:
+        quantities = dict(temperature='all', heat_source='all', heat_flow='all')
+    values, units = {}, {}
+    for key, element, method, unit in selections(model, quantities):
+        if key in values:
+            raise ValueError(f"Duplicate result column {key!r}.")
+        series = getattr(result[element], method)()
+        values[key] = series if time is None else np.interp(times, result.time(), series)
+        units[key] = unit
+    frame = pd.DataFrame(values, index=pd.Index(times, name='time'))
+    frame.attrs.update(units=units, time_unit='s')
+    return frame
