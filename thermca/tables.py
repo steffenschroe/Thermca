@@ -21,7 +21,7 @@ QUANTITIES = {
 }
 
 
-def selections(model, quantities):
+def selections(model, quantities, resolve):
     for quantity, selection in quantities.items():
         if quantity not in QUANTITIES:
             raise ValueError(f"Unknown result quantity {quantity!r}.")
@@ -35,6 +35,7 @@ def selections(model, quantities):
             selection = [selection]
         indices = {id(element): i for i, element in enumerate(pool)}
         for element in selection:
+            element = resolve(element)
             if isinstance(element, str):
                 element = model[element]
             if id(element) not in indices:
@@ -47,7 +48,7 @@ def collect(result, component, time, quantities):
     import pandas as pd
 
     root = result._data.network.model
-    model = root if component is None else component
+    model = root if component is None else result._resolve(component)
     if not root._includes_model(model):
         raise ValueError("Select the simulated model or a descendant.")
     times = result.time() if time is None else np.atleast_1d(np.asarray(time, dtype=float))
@@ -58,7 +59,7 @@ def collect(result, component, time, quantities):
     if not quantities:
         quantities = dict(temperature='all', heat_source='all', heat_flow='all')
     values, units = {}, {}
-    for key, element, method, unit in selections(model, quantities):
+    for key, element, method, unit in selections(model, quantities, result._resolve):
         if key in values:
             raise ValueError(f"Duplicate result column {key!r}.")
         series = getattr(result[element], method)()

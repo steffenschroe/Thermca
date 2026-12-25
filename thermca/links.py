@@ -365,7 +365,7 @@ class FlowLink(BaseLink):
 
         if not (
             callable(self.vol_flow)
-            or (isfinite(float(self.vol_flow)) and self.vol_flow > 0)
+            or (isfinite(float(self.vol_flow)) and float(self.vol_flow) > 0)
         ):
             raise TypeError(
                 "The 'vol_flow' argument must be a "

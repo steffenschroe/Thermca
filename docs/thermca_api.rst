@@ -195,3 +195,22 @@ predictions and residuals.
 
 .. autoclass:: thermca.MeasurementComparison
     :members:
+
+Model parameters
+================
+
+Pass ``k = Parameter("conductivity", 45, unit="W/(m K)", bounds=(1, 100))``
+to scalar expressions such as ``CondLink(a, b, cond=k * area / thickness)``.
+Inspect ``model.parameters.to_frame()`` and run
+``network.sim((0, 60), parameters={k: 35})``. Names are also accepted.
+Use the same parameter object to tie several fields together. Units are
+metadata. Bounds are inclusive.
+
+Overrides rebuild a separate network for each run. Keep runs sequential
+when sharing mutable inputs or callbacks. Supported fields include node
+capacity, volume, initial and boundary temperatures, source power and flux,
+conductance, film coefficient and volume flow. Use ordinary scalar arithmetic
+directly in these fields. Explicit float conversion, callback internals,
+material tables and geometry do not retain parameter dependencies.
+
+.. autoclass:: thermca.Parameter

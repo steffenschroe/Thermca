@@ -19,6 +19,8 @@ class ModelElement:
         """Register only after the element has been fully initialized."""
         from thermca.model import Model  # Avoid circular dependency
 
+        from thermca.parameters import bind
+        bind(self)
         Model._append(self)
         self.model = Model.reference_stack[-1]
 

@@ -204,6 +204,12 @@ class Model:
         if errors:
             raise ValueError("Invalid model references\n" + "\n".join(errors))
 
+    @property
+    def parameters(self):
+        """Scalar parameters used by this model, indexed by unique name."""
+        from thermca.parameters import Parameters
+        return Parameters(self)
+
     def validate(self):
         """Check model references and compile the network without integrating.
 

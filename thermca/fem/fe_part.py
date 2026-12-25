@@ -182,6 +182,8 @@ class FEPart(ModelElement):
         tetras = vstack(self._body_mesh.cell_blocks)
         self._body_connectivity = (tetras, _connected_body_vertices(tetras))
 
+        from thermca.parameters import bind
+        bind(self)
         self.init_temp = float(self.init_temp)
 
         if self.mor_dof is not None:

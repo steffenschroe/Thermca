@@ -34,6 +34,8 @@ class Node(ModelElement):
     _net_dat: NetDat = field(init=False, repr=False)
 
     def __post_init__(self):
+        from thermca.parameters import bind
+        bind(self)
         self.init_temp = float(self.init_temp)
         if not (isfinite(self.capy) and self.capy > 0.0):
             raise ValueError("'capy' must be finite and greater than zero!")
@@ -160,7 +162,7 @@ class MatlNode(ModelElement):
     _net_dat: NetDat = field(init=False, repr=False)
 
     def __post_init__(self):
-        if not (isfinite(self.vol) and self.vol > 0.0):
+        if not (isfinite(float(self.vol)) and float(self.vol) > 0.0):
             raise ValueError("'vol' must be finite and greater than zero!")
         self._net_dat = NetDat(
             posn=array(self.posn),

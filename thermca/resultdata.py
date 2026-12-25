@@ -217,6 +217,10 @@ class Result(_TemperaturePlot):
 
     def __init__(self, result_data):
         self._data = result_data
+        self._aliases = {}
+
+    def _resolve(self, element):
+        return self._aliases.get(id(element), element)
 
     def __getitem__(self, elem_or_link):
         """Returns interpolation objects for convenient result access.
@@ -227,6 +231,7 @@ class Result(_TemperaturePlot):
                 elements or links as keys.
         """
 
+        elem_or_link = self._resolve(elem_or_link)
         if isinstance(elem_or_link, str):
             elem_or_link = self._data.network.model[elem_or_link]
         if isinstance(elem_or_link, (NetElement, Part)):
@@ -258,7 +263,7 @@ class Result(_TemperaturePlot):
         including both sides of any jumps when selecting explicit samples.
         """
         from thermca.energy import balance
-        return balance(self, model)
+        return balance(self, self._resolve(model))
 
     def time(self):
         """Time stamps for result values"""

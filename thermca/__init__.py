@@ -1,5 +1,6 @@
 from thermca.model import Model, Component
 from thermca.network import Network
+from thermca.parameters import Parameter
 from thermca.pointnodes import Node, StatNode, MatlNode, BoundNode
 from thermca.links import CondLink, FilmLink, sum_films, FlowLink
 from thermca.input import Input
@@ -35,7 +36,7 @@ from thermca.solver import RK23, RK45, LSODA
 # https://stackoverflow.com/questions/15115514/how-do-i-document-classes-without-the-module-name/31594545#31594545
 # fmt: off
 __all__ = [
-    'Model', 'Component', 'Network', 'Node', 'StatNode', 'MatlNode', 'CondLink',
+    'Model', 'Parameter', 'Component', 'Network', 'Node', 'StatNode', 'MatlNode', 'CondLink',
     'FilmLink', 'sum_films', 'FlowLink', 'Input', 'BoundNode', 'HeatSource', 'sum_heat',
     'FluxSource', 'Result', 'MeasurementComparison', 'EnergyBalance', 'Solid', 'Fluid', 'func_to_table', 'solids',
     'fluids', 'bearing', 'contact', 'free_conv', 'forced_conv', 'radiation',

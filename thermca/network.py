@@ -1114,6 +1114,7 @@ class Network:
         progress_bar: bool = True,
         num_res_skip: int = 0,
         *,
+        parameters=None,
         output_times=None,
         output_interval: float = None,
         **options,
@@ -1136,6 +1137,7 @@ class Network:
                 solution progress.
             num_res_skip: Number of results to skip over before collecting
                 next result.
+            parameters: Run-specific scalar overrides keyed by name or Parameter.
             output_times: Strictly increasing sample times within time_span.
                 Only these times are saved. Later result queries interpolate
                 between saved samples, so include any important input jumps.
@@ -1147,6 +1149,16 @@ class Network:
         Returns:
             Simulation results over time
         """
+        if parameters is not None:
+            from thermca.parameters import variant
+            model, aliases = variant(self.model, parameters)
+            result = Network(model).sim(
+                time_span, rel_tol, abs_tol, method, progress_bar, num_res_skip,
+                output_times=output_times, output_interval=output_interval, **options,
+            )
+            result._aliases = aliases
+            result._original_model = self.model
+            return result
         if len(time_span) != 2:
             raise ValueError("time_span must be a sequence of length 2")
         time_span = float(time_span[0]), float(time_span[1])
