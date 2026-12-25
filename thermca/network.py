@@ -181,7 +181,7 @@ class Network:
             if target in source_targets:
                 raise ValueError(
                     f"Only one source (HeatSource or FluxSource) is allowed on "
-                    f"{type(target).__name__} {target.name!r}."
+                    f"{type(target).__name__} {target.path!r}."
                 )
             source_targets.add(target)
         link_pairs = [frozenset((link.elem0, link.elem1)) for link in

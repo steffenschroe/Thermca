@@ -69,6 +69,7 @@ class Model:
         ))
         # fmt: on
 
+        self._parent = Model.reference_stack[-1] if Model.reference_stack else None
         if Model.reference_stack:  # If sub-model
             Model.reference_stack[-1]._models.append(self)
 
@@ -102,6 +103,46 @@ class Model:
     def children(self):
         """Direct submodels and components in construction order."""
         return tuple(self._models)
+
+    @property
+    def path(self):
+        """Qualified model name. An anonymous root adds no prefix."""
+        if self._parent is None:
+            return self.name or ''
+        return self._parent._element_path(self)
+
+    def _element_path(self, element):
+        if isinstance(element, (FEPartSurf, LPPartSurf)):
+            return f'{element.part.path}.{element.name}'
+        # Attribute names become available only after construction. Resolve
+        # lazily so self.winding = Node(...) needs no duplicate name string.
+        attrs = {id(v): k for k, v in vars(self).items() if not k.startswith('_')}
+        counts = {}
+        for item in [*self.children, *self._get_elems_of_types(self._elems)]:
+            if isinstance(item, (FEPartSurf, LPPartSurf)):
+                continue
+            label = item.name or attrs.get(id(item), type(item).__name__)
+            # Escape separators in user labels, reserving brackets for collisions.
+            label = str(label).replace('%', '%25').replace('.', '%2E').replace('[', '%5B')
+            counts[label] = counts.get(label, 0) + 1
+            if item is element:
+                if counts[label] > 1:
+                    label += f'[{counts[label]}]'
+                prefix = self.path
+                return f'{prefix}.{label}' if prefix else label
+        raise KeyError("Element is outside this model.")
+
+    def __getitem__(self, path):
+        """Find a descendant model or element by its full path."""
+        for child in self.children:
+            if child.path == path:
+                return child
+            if path.startswith(child.path + '.'):
+                return child[path]
+        for element in self._get_elems_of_types(self._elems):
+            if element.path == path:
+                return element
+        raise KeyError(path)
 
     def _includes_model(self, model):
         return self is model or any(child._includes_model(model) for child in self.children)
@@ -157,7 +198,7 @@ class Model:
                 if isinstance(value, (Node, MatlNode, StatNode, BoundNode,
                                       LPPartSurf, FEPartSurf, Input)) and id(value) not in members:
                     errors.append(
-                        f"{type(element).__name__} {element.name!r} field {field} "
+                        f"{type(element).__name__} {element.path!r} field {field} "
                         f"references {type(value).__name__} {value.name!r} outside the model"
                     )
         if errors:

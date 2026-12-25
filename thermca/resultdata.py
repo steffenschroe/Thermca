@@ -227,6 +227,8 @@ class Result(_TemperaturePlot):
                 elements or links as keys.
         """
 
+        if isinstance(elem_or_link, str):
+            elem_or_link = self._data.network.model[elem_or_link]
         if isinstance(elem_or_link, (NetElement, Part)):
             return ElementProcessing(self._data, elem_or_link)
         elif isinstance(elem_or_link, BaseLink):
@@ -266,10 +268,7 @@ class ElementProcessing(_TemperaturePlot):
     def __init__(self, result_data, elem):
         self.data = result_data
         self.elem = elem
-        if isinstance(self.elem, PartSurf):
-            self.elem_name = self.elem.part.name + '.' + self.elem.name
-        else:
-            self.elem_name = self.elem.name
+        self.elem_name = elem.path
 
     def temp(
         self,
@@ -489,18 +488,7 @@ class LinkProcessing:
         self.data = result_data
         self.link = link
         self.idxs0, self.idxs1 = self._get_node_link_idxs(link.elem0, link.elem1)
-        if link.name == '':
-            if isinstance(link.elem0, PartSurf):
-                elem0_name = link.elem0.part.name + '.' + link.elem0.name
-            else:
-                elem0_name = link.elem0.name
-            if isinstance(link.elem1, PartSurf):
-                elem1_name = link.elem1.part.name + '.' + link.elem1.name
-            else:
-                elem1_name = link.elem1.name
-            self.link_name = elem0_name + '-' + elem1_name
-        else:
-            self.link_name = link.name
+        self.link_name = link.path
 
     def cond(self, time: ndarray | list[float] = None) -> ndarray:
         """Returns the simulation conductance values of the link

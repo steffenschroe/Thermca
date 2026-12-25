@@ -10,6 +10,11 @@ from numpy import ndarray, isfinite
 class ModelElement:
     """Base for all simulation model elements."""
 
+    @property
+    def path(self):
+        """Qualified name within the enclosing model hierarchy."""
+        return self.model._element_path(self)
+
     def _register(self):
         """Register only after the element has been fully initialized."""
         from thermca.model import Model  # Avoid circular dependency

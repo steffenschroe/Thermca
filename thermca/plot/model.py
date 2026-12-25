@@ -165,7 +165,7 @@ def elements(
                 posn = elem._net_dat.posn + elem._net_dat.dock_lctn
             else:
                 posn = elem._net_dat.posn
-            pp.labels([posn], [elem.name], clr_theme['fg'], clr_theme['text_bg'], font_size=font_size, plotter=plotter)
+            pp.labels([posn], [elem.path], clr_theme['fg'], clr_theme['text_bg'], font_size=font_size, plotter=plotter)
 
     if AXES not in hide:
         pp.axes(color=clr_theme['fg'], font_size=font_size, use_2d=draw_2d, plotter=plotter)

@@ -162,3 +162,12 @@ table indexed by seconds. Select ``temperature="all"`` or restrict the table
 with ``component=part``. Other selectors are ``heat_source``, ``capacity``,
 ``conductance``, ``film_coefficient`` and ``heat_flux``. Column units are in
 ``frame.attrs["units"]``. Pass ``time=[0, 1, 2]`` to interpolate saved data.
+
+Hierarchical names
+==================
+
+Use ``model["left.winding"]``, ``result["left.winding"].temp()`` or
+``result.to_frame(temperature=["left.winding", "right.winding"])``.
+The full ``.path`` includes named ancestors. Local names default to public
+component attributes, then class names. Repeated labels gain suffixes
+such as ``[2]``. Give elements explicit unique names for stable exports.

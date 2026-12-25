@@ -29,13 +29,17 @@ def selections(model, quantities):
         pool = model._get_all_elems_of_types(types)
         if isinstance(selection, str) and selection == 'all':
             selection = pool
+        elif isinstance(selection, str):
+            selection = [model[selection]]
         elif isinstance(selection, types):
             selection = [selection]
         indices = {id(element): i for i, element in enumerate(pool)}
         for element in selection:
+            if isinstance(element, str):
+                element = model[element]
             if id(element) not in indices:
                 raise ValueError(f"Invalid element for {quantity} in this model.")
-            name = element.name or f'{type(element).__name__}_{indices[id(element)]}'
+            name = element.path
             yield f'{name}.{quantity}', element, method, unit
 
 
