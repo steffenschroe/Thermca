@@ -171,3 +171,27 @@ Use ``model["left.winding"]``, ``result["left.winding"].temp()`` or
 The full ``.path`` includes named ancestors. Local names default to public
 component attributes, then class names. Repeated labels gain suffixes
 such as ``[2]``. Give elements explicit unique names for stable exports.
+
+Comparing sensor readings
+=========================
+
+Use a pandas DataFrame indexed by increasing seconds. Simulate with
+``output_times=measurements.index`` for direct samples. Otherwise Thermca
+linearly interpolates saved histories within their recorded interval.
+
+.. code-block:: python
+
+    comparison = result.compare(
+        measurements, temperature={"T1": motor.winding, "T2": motor.housing},
+        heat_flow={"P": motor.cooling},
+    )
+    print(comparison.metrics())
+    comparison.plot()
+    comparison.plot_residuals()
+
+Residuals are simulated minus measured values. NaN readings are skipped
+per sensor. Use ``comparison.to_frame()`` to export aligned observations,
+predictions and residuals.
+
+.. autoclass:: thermca.MeasurementComparison
+    :members:

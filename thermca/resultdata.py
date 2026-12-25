@@ -236,6 +236,11 @@ class Result(_TemperaturePlot):
         else:
             raise TypeError('Allowed types are elements or links!')
 
+    def compare(self, measurements, **quantities):
+        """Map sensor columns to elements by quantity at measured times."""
+        from thermca.comparison import MeasurementComparison
+        return MeasurementComparison(self, measurements, **quantities)
+
     def to_frame(self, *, component=None, time=None, **quantities):
         """Collect scalar histories in a time-indexed pandas DataFrame.
 
