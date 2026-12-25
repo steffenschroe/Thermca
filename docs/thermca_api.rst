@@ -214,3 +214,28 @@ directly in these fields. Explicit float conversion, callback internals,
 material tables and geometry do not retain parameter dependencies.
 
 .. autoclass:: thermca.Parameter
+
+Parameter studies
+=================
+
+.. code-block:: python
+
+    study = ParameterStudy(model, time_span=(0, 1200), output_times=measurements.index)
+    runs = study.run(parameters={contact: [3, 5, 7], cooling: [1, 2]})
+    print(runs.maximum(temperature=motor.winding))
+    runs.plot(temperature=motor.winding)
+    fits = runs.compare(measurements, temperature={"T1": motor.winding})
+    best = fits.best(metric="rmse")
+    print(best.parameters)
+    best.plot()
+
+The study retains every run in memory. Extrema use the selected samples.
+For multiple sensors with the same unit, aggregate RMSE is the square root
+of the mean of their squared RMSEs. Use ``fits.best(sensor="T1")`` to rank by
+one sensor. Ties use grid order. The best run is limited to the tested grid.
+
+.. autoclass:: thermca.ParameterStudy
+    :members:
+
+.. autoclass:: thermca.StudyResult
+    :members:
