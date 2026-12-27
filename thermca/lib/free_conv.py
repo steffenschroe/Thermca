@@ -9,12 +9,19 @@ on surfaces of bodies
 from typing import Tuple
 from warnings import warn
 
-from numpy import abs, any, where, sqrt, log, empty_like
-from numpy import ndarray  # for type hints
+from numpy import (
+    abs,
+    any,
+    empty_like,
+    log,
+    ndarray,  # for type hints
+    sqrt,
+    where,
+)
 
 from thermca._utils.func_tools import curry
-from thermca.materials import Fluid
 from thermca.lib.fluids import air
+from thermca.materials import Fluid
 
 
 def _bound_layer_props(
@@ -391,7 +398,7 @@ def vert_cyl(
     # Combine the Grashof powers in the curvature term so it tends to zero
     # at equal temperatures. The correction contributes Gr**(-0.225).
     curvature = 1.43 * (surf_hgt / (2 * surf_rad)) ** 0.9
-    h = h_wall + scale * curvature * prandtl**exponent * grashof**(exponent - 0.225)
+    h = h_wall + scale * curvature * prandtl**exponent * grashof ** (exponent - 0.225)
     # nusselt = alpha * surf_height / condy
     return h * factor
 
@@ -401,7 +408,7 @@ def horiz_cyl(
     surf_temp: ndarray,
     fluid_temp: ndarray,
     fluid: Fluid,
-    surf_rad=0.5,
+    rad=0.5,
     factor=1.0,
 ) -> ndarray:
     """Free convection on a horizontal cylinder [Chu75]_
@@ -410,13 +417,13 @@ def horiz_cyl(
         surf_temp: Surface temperature
         fluid_temp: Bulk fluid temperature
         fluid: Fluid
-        surf_rad: Cylinder surface radius
+        rad: Cylinder surface radius
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    dia = surf_rad * 2
+    dia = rad * 2
     condy, vol_capy, visc = _bound_layer_props(surf_temp, fluid_temp, fluid)
     prandtl = visc * vol_capy / condy
     temp_diff = surf_temp - fluid_temp
