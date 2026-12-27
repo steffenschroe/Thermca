@@ -545,10 +545,10 @@ if __name__ == '__main__':
     plotter = pv.Plotter()
     plotter.add_mesh(
         pv.Disc(
-            (ann_xposn, ann_yposn, 0.0),
-            inner_rad,
-            outer_rad,
-            (0.0, 0.0, 1.0),
+            center=(ann_xposn, ann_yposn, 0.0),
+            inner=inner_rad,
+            outer=outer_rad,
+            normal=(0.0, 0.0, 1.0),
             c_res=80,
         ),
         opacity=0.1,

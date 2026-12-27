@@ -1,28 +1,28 @@
 """Basic plotting primitives, utility functions and data"""
 
-from math import tau, acos
-from typing import Optional, Union, Iterable
+from math import acos, tau
+from typing import Iterable, Optional, Union
 
 import pyvista
-from numpy import (
-    column_stack,
-    zeros_like,
-    ndarray,
-    full,
-    empty,
-    uint8,
-    array,
-    arange,
-    cos,
-    sin,
-    vstack,
-    tile,
-    repeat,
-)
-from scipy import interpolate
 import pyvista as pv
-from pyvista.core.filters import _get_output, _update_alg
 import vtk
+from numpy import (
+    arange,
+    array,
+    column_stack,
+    cos,
+    empty,
+    full,
+    ndarray,
+    repeat,
+    sin,
+    tile,
+    uint8,
+    vstack,
+    zeros_like,
+)
+from pyvista.core.filters import _get_output, _update_alg
+from scipy import interpolate
 
 from thermca import vector3d as v3d
 
@@ -1151,10 +1151,10 @@ def cyl(
 ):
     plotter.add_mesh(
         pv.Cylinder(
-            posn,
-            dirn,
-            rad,
-            lght,
+            center=posn,
+            direction=dirn,
+            radius=rad,
+            height=lght,
             capping=False,
             resolution=20,
         ),
@@ -1173,12 +1173,13 @@ def cyl_cap(
     opacity,
     plotter,
 ):
+
     plotter.add_mesh(
         pv.Disc(
-            posn,
-            inner_rad,
-            outer_rad,
-            normal,
+            center=posn,
+            inner=inner_rad,
+            outer=outer_rad,
+            normal=normal,
             c_res=20,
         ),
         opacity=opacity,
@@ -1220,10 +1221,10 @@ def dock(
 ):
     plotter.add_mesh(
         pv.Disc(
-            posn,
-            inner_rad,
-            outer_rad,
-            normal,
+            center=posn,
+            inner=inner_rad,
+            outer=outer_rad,
+            normal=normal,
             c_res=20,
         ),
         opacity=opacity,
