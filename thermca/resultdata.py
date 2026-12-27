@@ -57,6 +57,7 @@ class _ResultCollector:
     """
 
     io_temp_dt: dtype
+    tracker: object = None
     times: list[float] = field(default_factory=list)
     net_temps: list[ndarray] = field(default_factory=list)
     net_capys: list[ndarray] = field(default_factory=list)
@@ -259,8 +260,8 @@ class Result(_TemperaturePlot):
         """Return cumulative energies in joules for the network or a submodel.
 
         The residual is source plus incoming link energy minus stored energy.
-        Power is integrated between saved times. Use sufficiently dense output
-        including both sides of any jumps when selecting explicit samples.
+        With energy_tracking enabled, integration starts at simulation start.
+        Otherwise the trapezoidal estimate starts at the first saved time.
         """
         from thermca.energy import balance
         return balance(self, self._resolve(model))
@@ -397,7 +398,7 @@ class ElementProcessing(_TemperaturePlot):
         )
 
     def stored_energy(self):
-        """Return energy change in joules since the first saved time."""
+        """Return energy change in joules since the energy integration start."""
         from thermca.energy import stored_energy
         return stored_energy(self.data, self.elem)
 
@@ -613,6 +614,9 @@ class LinkProcessing:
     def energy(self):
         """Integrate heat() in joules, preserving its sign at each saved time."""
         from thermca.energy import integrate
+        tracker = self.data.tracker
+        if tracker is not None:
+            return tracker.samples[:, tracker.columns[id(self.link)]]
         return integrate(self.data.times, self.heat())
 
     def heat_frame(self, time: ndarray | list[float] = None) -> DataFrame:
@@ -848,6 +852,9 @@ class ResultData:
             lp_Lss=collector.lp_Lss,
             lp_link_temps=collector.lp_link_temps,
         )
+        result_data.tracker = collector.tracker
+        if collector.tracker is not None:
+            collector.tracker.samples = array(collector.tracker.samples)
         return result_data
 
     @staticmethod

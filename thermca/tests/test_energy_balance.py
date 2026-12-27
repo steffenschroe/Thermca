@@ -83,3 +83,48 @@ def test_constant_fe_capacity(order):
     result = model.validate().sim((0., .1), progress_bar=False)
     np.testing.assert_allclose(result[part].stored_energy(),
                                6. * part.vol() * result[part].temp(), atol=1e-12)
+
+
+@pytest.mark.parametrize('method', ['RK23', 'RK45', 'LSODA'])
+def test_energy_tracks_unsampled_pulse(method):
+    with Model() as model:
+        node = Node(100., init_temp=20.)
+        HeatSource(node, Input([[0., 0.], [4.1, 1000.], [4.2, 0.]]))
+    net = model.validate()
+    for times in [[10.], [0., 10.], [0., 4., 5., 10.]]:
+        result = net.sim((0., 10.), output_times=times, method=method, progress_bar=False)
+        balance = result.energy_balance()
+        assert balance.sources[-1] == pytest.approx(100.)
+        assert balance.stored[-1] == pytest.approx(100.)
+        np.testing.assert_allclose(balance.residual, 0., atol=1e-8)
+    fallback = net.sim((0., 10.), output_interval=1., energy_tracking=False, progress_bar=False)
+    assert fallback.energy_balance().sources[-1] == 0.
+
+
+@pytest.mark.parametrize('kind', ['lp', 'fe'])
+def test_integrate_part_interface(kind):
+    solid = Solid(condy=1., dens=1., spec_heat=1.)
+    with Model() as model:
+        if kind == 'lp':
+            part = LPPart(assembly(), solid)
+            port = part.surf.contact
+        else:
+            part = FEPart(two_bodies(), solid)
+            port = part.surf.top
+        link = FilmLink(port, BoundNode(1.), 1.)
+    result = model.validate().sim((0., .1), output_times=[.1], progress_bar=False)
+    assert result[link].energy()[0] < 0.
+    np.testing.assert_allclose(result.energy_balance().residual, 0., atol=1e-8)
+
+
+def test_adaptive_output_tracking_choice():
+    with Model() as model:
+        node = Node(1.)
+        link = CondLink(node, BoundNode(1.), 1.)
+    net = model.validate()
+    for options in [dict(energy_tracking=True), dict(num_res_skip=10)]:
+        result = net.sim((0., 1.), progress_bar=False, **options)
+        np.testing.assert_allclose(result[link].energy(), -result[node].stored_energy(), atol=1e-12)
+    baseline = net.sim((0., 1.), progress_bar=False)
+    untracked = net.sim((0., 1.), progress_bar=False, energy_tracking=False)
+    np.testing.assert_array_equal(baseline.time(), untracked.time())

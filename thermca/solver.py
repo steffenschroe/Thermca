@@ -39,6 +39,7 @@ except ImportError:
 
 from thermca._utils.sparse import csr_sub_matrix, sparse_dot, to_csr_data_idxs
 from thermca.resultdata import _ResultCollector
+from thermca.energy import EnergyTracker, lp_powers
 
 
 class OdeResult(OptimizeResult):
@@ -160,6 +161,7 @@ def transient_solution(
     method,
     num_skip,  # Number of results to skip over before collecting next result
     output_times=None,
+    energy_tracking=False,
     **options,
 ):
     """Simulation with time step control
@@ -285,6 +287,19 @@ def transient_solution(
         )
     )
 
+    # The structured dtype describes only the original temperature prefix.
+    # Appending energy states leaves the LP, FE and MOR offsets unchanged.
+    temperature_count = len(init_temps)
+    tracker = EnergyTracker(net) if energy_tracking else None
+    if tracker is not None:
+        result_collector.tracker = tracker
+        init_temps = hstack((init_temps, full(len(tracker.columns), 0.)))
+
+    def record(time, state):
+        if tracker is not None:
+            tracker.samples.append(state[temperature_count:].copy())
+        store_results(net, time, net_temp, state[u_lgth:temperature_count], result_collector)
+
     def update_state(time, solve_temp):
         """Refresh network properties and surface temperatures for a solve state."""
         net.time = time
@@ -295,7 +310,7 @@ def transient_solution(
             lp_solve_temp,
             fe_solve_temp,
             mor_solve_temp,
-        ) = views_into_flat_temps(solve_temp, solve_temp_dt)
+        ) = views_into_flat_temps(solve_temp[:temperature_count], solve_temp_dt)
         temp_u[:] = net_solve_temp[0]
 
         # # Mean surface or margin temps. as boundary conditions for connected network elements
@@ -466,6 +481,11 @@ def transient_solution(
                 ).ravel()
             )
 
+        if tracker is not None:
+            # dE/dt is signed power in watts. Rejected trial steps therefore
+            # discard their energy increments along with temperature changes.
+            temp_deriv.append(tracker.powers(net, net_temp, lp_solve_temp))
+
         # Return continuous vector of derivatives
         return hstack(temp_deriv)
 
@@ -494,17 +514,16 @@ def transient_solution(
                         interpolate = dense_output()
                     state = interpolate(sample)
                 update_state(sample, state)
-                store_results(net, sample, net_temp, state[u_lgth:], result_collector)
+                record(sample, state)
                 sample = next(samples, None)
         elif scheduled or time in jumps or time in knots or isclose(time, time_span[1]):
-            io_temp = solve_temp[u_lgth:]
             if time in jumps:
                 # Temperatures of dynamic nodes are continuous. Keep both sides
                 # of a jump so linear result interpolation cannot smear a pulse.
                 left = nextafter(time, -inf)
                 if left > result_collector.times[-1]:
                     update_state(left, solve_temp)
-                    store_results(net, left, net_temp, io_temp, result_collector)
+                    record(left, solve_temp)
                 update_state(time, solve_temp)
             elif reuse_accepted_state:
                 # RK45/RK23 evaluate their final derivative at the accepted state.
@@ -512,7 +531,7 @@ def transient_solution(
             else:
                 # LSODA may leave trial-state properties; no derivative is needed.
                 update_state(time, solve_temp)
-            store_results(net, time, net_temp, io_temp, result_collector)
+            record(time, solve_temp)
         if scheduled:
             next_result_coll_step += num_skip + 1
         result_step += 1
@@ -527,8 +546,12 @@ def transient_solution(
 
     # # Simulation loop
     update_time_derivative(time_span[0], init_temps)
+    if tracker is not None:
+        tracker.start = time_span[0]
+        tracker.initial_nodes = net_temp.copy()
+        tracker.initial_parts = io_init_temps.copy()
     if output_times is None or sample == time_span[0]:
-        store_results(net, time_span[0], net_temp, io_init_temps, result_collector)
+        record(time_span[0], init_temps)
         sample = next(samples, None)
     start, end = time_span
     jumps, knots = set(), set()
@@ -635,21 +658,14 @@ def store_results(net, time, net_temp, io_temp, res_collector):
     if net._lp_ios:
         lp_link_temps = []
         lp_states = io_temp.view(res_collector.io_temp_dt)[0]['lp']
-        for i, io in enumerate(net._lp_ios):
-            body_temp = lp_states[str(i)]
+        lp_heats = lp_powers(net, net_temp, lp_states)
+        for io in net._lp_ios:
             inputs = (
                 io.link_temps
                 if io.link_temps is not None
                 else net_temp[io.link_elem_net_idxs]
             )
             lp_link_temps.append(inputs.copy() if io.link_temps is not None else inputs)
-            for j, (src, dst) in enumerate(
-                zip(io.link_self_net_idxs, io.link_elem_net_idxs)
-            ):
-                if (dst, src) not in lp_heats:
-                    lp_heats[src, dst] = float(
-                        io.L_film_margs[:, j] @ (body_temp - inputs[j])
-                    )
         res_collector.lp_link_temps.append(lp_link_temps)
     res_collector.lp_link_heats.append(lp_heats)
     if net._fe_parts:

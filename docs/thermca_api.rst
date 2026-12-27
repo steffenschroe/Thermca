@@ -66,10 +66,19 @@ children. Prescribed temperatures act as external reservoirs. A directed
 For an individual link, ``result[link].energy()`` follows the sign of
 ``result[link].heat()``.
 
-Thermca integrates power by the trapezoidal rule over saved times. Coarse
-output can miss short pulses or rapid changes. Check whether the residual
-decreases with a smaller ``output_interval`` before interpreting it as an
-energy loss.
+With ``energy_tracking=True`` the solver integrates source and link powers
+alongside temperatures. This is automatic with ``output_times``,
+``output_interval`` or a positive ``num_res_skip``.
+Energy starts at the beginning of the simulation, including
+when the first saved sample is later. A 1000 W input from 4.1 to 4.2 s
+contributes 100 J even with ``output_times=[10.]`` in a 0 to 10 s run.
+Tracking adds a state per source and link. The solver tolerances also
+apply to these states in joules and can change the adaptive step sequence.
+
+Runs saving every adaptive step default to ``energy_tracking=False`` to
+preserve the original step sequence. In this mode
+the energy reference is the first saved sample and the trapezoidal rule
+integrates saved powers. Coarse output can miss short pulses.
 
 .. autoclass:: thermca.EnergyBalance
 

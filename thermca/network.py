@@ -1114,6 +1114,7 @@ class Network:
         progress_bar: bool = True,
         num_res_skip: int = 0,
         *,
+        energy_tracking=None,
         parameters=None,
         output_times=None,
         output_interval: float = None,
@@ -1137,6 +1138,9 @@ class Network:
                 solution progress.
             num_res_skip: Number of results to skip over before collecting
                 next result.
+            energy_tracking: True integrates joules alongside temperatures.
+                False estimates energy from saved powers. The default enables
+                tracking for explicit sampling or skipped solver steps.
             parameters: Run-specific scalar overrides keyed by name or Parameter.
             output_times: Strictly increasing sample times within time_span.
                 Only these times are saved. Later result queries interpolate
@@ -1149,12 +1153,17 @@ class Network:
         Returns:
             Simulation results over time
         """
+        if energy_tracking is None:
+            # Keep the original adaptive step sequence when all steps are
+            # saved. Extra ODE states change error control, especially in LSODA.
+            energy_tracking = output_times is not None or output_interval is not None or num_res_skip > 0
         if parameters is not None:
             from thermca.parameters import variant
             model, aliases = variant(self.model, parameters)
             result = Network(model).sim(
                 time_span, rel_tol, abs_tol, method, progress_bar, num_res_skip,
-                output_times=output_times, output_interval=output_interval, **options,
+                energy_tracking=energy_tracking, output_times=output_times,
+                output_interval=output_interval, **options,
             )
             result._aliases = aliases
             result._original_model = self.model
@@ -1193,7 +1202,8 @@ class Network:
             progress_bar = False
         try:
             result_collector = solver.transient_solution(
-                time_span, self, rel_tol, abs_tol, method, num_res_skip, output_times=output_times, **options
+                time_span, self, rel_tol, abs_tol, method, num_res_skip,
+                energy_tracking=energy_tracking, output_times=output_times, **options
             )
         finally:
             if progress_bar:

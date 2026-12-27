@@ -13,7 +13,7 @@ from thermca.lpm.lp_part import LPPart
 
 @dataclass(frozen=True)
 class EnergyBalance:
-    """Cumulative joules at each saved time, relative to the first sample.
+    """Cumulative joules at each saved time, relative to the integration start.
 
     sources includes prescribed power and flux. links is positive into the
     selected system. stored is the change in thermal energy. A positive
@@ -51,14 +51,83 @@ def _energy_density(material, temperatures):
     return energy - energy[0]
 
 
+class EnergyTracker:
+    """One extra ODE state per applied source and directed link power."""
+
+    def __init__(self, net):
+        from thermca.resultdata import _CSRTopology
+        from thermca.source import HeatSource, FluxSource
+
+        targets = [src.net_elem for src in net._boundary_elems[HeatSource]]
+        targets.extend(src.surf for src in net._boundary_elems[FluxSource])
+        links = [link for group in net._link_elems.values() for link in group]
+        self.columns = {id(obj): i for i, obj in enumerate(targets + links)}
+        self.sources = np.array([net.elem_idx[t][0] for t in targets], dtype=int)
+        # Match the CSR orientation of Result[link].heat(), including flows.
+        rows = [net.elem_idx[link.elem0][0] for link in links]
+        cols = [net.elem_idx[link.elem1][0] for link in links]
+        self.rows = np.array(rows, dtype=int)
+        self.cols = np.array(cols, dtype=int)
+        self.offsets = _CSRTopology(net.run_cond).offsets(rows, cols) - 1
+        if (self.offsets < 0).any():
+            raise ValueError("Missing link in energy tracking topology.")
+        self.pairs = {(r, c): i for i, (r, c) in enumerate(zip(rows, cols))}
+        self.samples = []
+
+    def powers(self, net, temperatures, lp_states):
+        conductance = net.run_cond.data[self.offsets]
+        flows = np.where(np.isfinite(conductance), conductance, 0.) * (
+            temperatures[self.rows] - temperatures[self.cols]
+        )
+        # LP surface averages lose the distribution across wall cells.
+        # Integrate the same distributed powers used for result histories.
+        for (src, dst), power in lp_powers(net, temperatures, lp_states).items():
+            if (src, dst) in self.pairs:
+                flows[self.pairs[src, dst]] = power
+            else:
+                flows[self.pairs[dst, src]] = -power
+        return np.concatenate((net.heat_src[self.sources], flows))
+
+
+def lp_powers(net, temperatures, lp_states):
+    powers = {}
+    for io, body in zip(net._lp_ios, lp_states):
+        inputs = io.link_temps if io.link_temps is not None else temperatures[io.link_elem_net_idxs]
+        for j, (src, dst) in enumerate(zip(io.link_self_net_idxs, io.link_elem_net_idxs)):
+            if (dst, src) not in powers:
+                powers[src, dst] = float(io.L_film_margs[:, j] @ (body - inputs[j]))
+    return powers
+
+
 def stored_energy(data, elem):
+    tracker = data.tracker
+    if tracker is None or tracker.start == data.times[0]:
+        return _stored(data, elem)
+    # Explicit measurement timestamps may omit the initial state. Include
+    # it in the capacity integral without adding a sample to public results.
+    from copy import copy
+    extended = copy(data)
+    extended.times = np.r_[tracker.start, data.times]
+    if isinstance(elem, (Node, MatlNode)):
+        index = data.network.elem_idx[elem][0]
+        temperatures = np.r_[tracker.initial_nodes[index], data.net_temps[:, index]]
+        return _node_energy(data, elem, index, temperatures)[1:]
+    extended.io_temps = np.vstack((tracker.initial_parts, data.io_temps))
+    return _stored(extended, elem)[1:]
+
+
+def _node_energy(data, elem, index, temperatures):
+    if isinstance(elem, MatlNode) and elem.temp_dependent:
+        return data.network._vol[index] * _energy_density(elem.matl, temperatures)
+    return data.net_capys[0, index] * (temperatures - temperatures[0])
+
+
+def _stored(data, elem):
     net = data.network
     if isinstance(elem, (Node, MatlNode)):
         index = net.elem_idx[elem][0]
         temperatures = data.net_temps[:, index]
-        if isinstance(elem, MatlNode) and elem.temp_dependent:
-            return net._vol[index] * _energy_density(elem.matl, temperatures)
-        return data.net_capys[0, index] * (temperatures - temperatures[0])
+        return _node_energy(data, elem, index, temperatures)
     if not isinstance(elem, (LPPart, FEPart)):
         raise TypeError("Stored energy requires a dynamic point node or a part.")
 
@@ -117,7 +186,10 @@ def balance(result, model):
 
     sources = np.zeros_like(data.times)
     for port in ports:
-        sources += result[port].heat_src()
+        if data.tracker is None:
+            sources += result[port].heat_src()
+        elif id(port) in data.tracker.columns:
+            sources += data.tracker.samples[:, data.tracker.columns[id(port)]]
     incoming = np.zeros_like(data.times)
     for links in net._link_elems.values():
         for link in links:
@@ -126,6 +198,7 @@ def balance(result, model):
             first = link.elem0 in ports
             second = link.elem1 in ports and not isinstance(link, FlowLink)
             if first != second:
-                incoming += result[link].heat() * (1 if second else -1)
-    return EnergyBalance(data.times, integrate(data.times, sources),
-                         integrate(data.times, incoming), stored)
+                incoming += result[link].energy() * (1 if second else -1)
+    if data.tracker is None:
+        sources = integrate(data.times, sources)
+    return EnergyBalance(data.times, sources, incoming, stored)
