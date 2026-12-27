@@ -20,6 +20,7 @@ dependencies = [
     "pandas",
     "joblib",
     "meshio",
+    "h5py", # For Meshio CGNS, H5M, MED, XDMF formats
     "scikit-fem",
     "pyvista",
 ]
