@@ -4,10 +4,10 @@ from collections import deque, OrderedDict
 from functools import wraps
 
 from thermca.source import HeatSource, FluxSource
-from thermca.pointnodes import Node, StatNode, MatlNode, BoundNode
+from thermca.pointnodes import Node, StationaryNode, MaterialNode, BoundaryNode
 from thermca.fem.fe_part import FEPart, FEPartSurf
 from thermca.lpm.lp_part import LPPart, LPPartSurf
-from thermca.links import CondLink, FilmLink, FlowLink
+from thermca.links import ConductanceLink, FilmLink, FlowLink
 from thermca.input import Input
 import thermca.plot.model as plot
 
@@ -16,7 +16,7 @@ import thermca.plot.model as plot
 # borrowed from the nengo project.
 # https://github.com/nengo/nengo/blob/master/nengo/network.py (17.08.2015)
 
-# As a rough guide, a separate element class should be created,
+# As a roughness guide, a separate element class should be created,
 # if a symbol is necessary to express its individual behaviour.
 
 
@@ -27,13 +27,13 @@ class Model:
     parameterizing elements. Available elements are:
 
     +---------------------------+-------------------------------------+
-    | Point nodes for various   | 'Node', 'MatlNode', 'StatNode' and  |
-    | purposes                  | 'BoundNode'                         |
+    | Point nodes for various   | 'Node', 'MaterialNode', 'StationaryNode' and  |
+    | purposes                  | 'BoundaryNode'                         |
     |                           |                                     |
     | Parts for describing      | 'LPPart' and 'FEPart'               |
     | solids                    |                                     |
     |                           |                                     |
-    | Links to couple point     | 'CondLink', 'FilmLink' and          |
+    | Links to couple point     | 'ConductanceLink', 'FilmLink' and          |
     | nodes and parts           | 'FlowLink'                          |
     |                           |                                     |
     | Sources to feed heat into | 'HeatSource' and 'FluxSource'       |
@@ -60,10 +60,10 @@ class Model:
         self._models = []
         # fmt: off
         self._elems = OrderedDict((
-            (Node, []), (MatlNode, []), (StatNode, []), (BoundNode, []),
+            (Node, []), (MaterialNode, []), (StationaryNode, []), (BoundaryNode, []),
             (LPPart, []), (LPPartSurf, []),
             (FEPart, []), (FEPartSurf, []),
-            (CondLink, []), (FilmLink, []), (FlowLink, []),
+            (ConductanceLink, []), (FilmLink, []), (FlowLink, []),
             (HeatSource, []), (FluxSource, []),
             (Input, []),
         ))
@@ -192,10 +192,10 @@ class Model:
         members = {id(element) for element in elements}
         errors = []
         for element in elements:
-            for field in ('elem0', 'elem1', 'net_elem', 'surf', 'temp', 'heat',
-                          'flux', 'cond', 'film', 'vol_flow'):
+            for field in ('element0', 'element1', 'network_element', 'surface', 'temperature', 'heat',
+                          'flux', 'conductance', 'film', 'volume_flow'):
                 value = getattr(element, field, None)
-                if isinstance(value, (Node, MatlNode, StatNode, BoundNode,
+                if isinstance(value, (Node, MaterialNode, StationaryNode, BoundaryNode,
                                       LPPartSurf, FEPartSurf, Input)) and id(value) not in members:
                     errors.append(
                         f"{type(element).__name__} {element.path!r} field {field} "

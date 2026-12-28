@@ -9,7 +9,7 @@ from numpy import uint8, ndarray
 
 
 # make curry as simple as possible for future optimisations with e.g. numba
-def curry(func: Callable) -> Callable:
+def curry(function: Callable) -> Callable:
     """Returns a given function and overwrites its keyword arguments
     if necessary.
 
@@ -28,45 +28,45 @@ def curry(func: Callable) -> Callable:
         ...
         ... # a function for convection film coefficients including free and forced convection
         >>> @curry
-        >>> def conv_film(surf_temp, air_temp, fluid=None, air_vel=1.):
-        >>>     return 2.2*abs(surf_temp - air_temp)**.33 + 10.45 - air_vel + 10*air_vel**.5
+        >>> def conv_film(surface_temperature, air_temperature, fluid=None, air_vel=1.):
+        >>>     return 2.2*abs(surface_temperature - air_temperature)**.33 + 10.45 - air_vel + 10*air_vel**.5
         ...
         >>> with Model() as model:
         ...     butter = lp_parts.block(
-        ...         matl=solids.salted_butter,
-        ...         wid=.1, hgt=.035, dep=.075,
-        ...         init_temp=10.)
-        ...     air = BoundNode(temp=20.)
+        ...         material=solids.salted_butter,
+        ...         wid=.1, height=.035, dep=.075,
+        ...         initial_temperature=10.)
+        ...     air = BoundaryNode(temperature=20.)
         ...     # Generate the convection film function for air velocities of 5 m/s
         ...     # and 'overwrite' the default value for the argument air_vel.
         ...     # The generated function supports the calling convention
         ...     # of FilmLink model elements.
-        ...     FilmLink.multi(
-        ...         butter.surf,
+        ...     FilmLink.multiple(
+        ...         butter.surface,
         ...         air,
         ...         films=conv_film(air_vel=5)
         ...     )
         ...
         ... # The function can also be configured and called directly with the
         ... # positional arguments like this:
-        ... conv_film(air_vel=5)(surf_temp=40., air_temp=20.)
+        ... conv_film(air_vel=5)(surface_temperature=40., air_temperature=20.)
     """
-    @wraps(func)  # transfers the docstring and signature from original function
+    @wraps(function)  # transfers the docstring and signature from original function
     def curried(**kwargs0):
         if not kwargs0:
-            return lambda *args, **kwargs: func(*args, **kwargs)
-        return lambda *args, **kwargs1: func(*args, **{**kwargs0, **kwargs1})
+            return lambda *args, **kwargs: function(*args, **kwargs)
+        return lambda *args, **kwargs1: function(*args, **{**kwargs0, **kwargs1})
     '''
     # the following dont preserves the signature, which destroys the documentation 
     # of the curried functions by not recognising the function arguments anymore
-    doc = getattr(func, '__doc__')  # __doc__ is None or the given docstring
+    doc = getattr(function, '__doc__')  # __doc__ is None or the given docstring
     doc = '' if doc is None else doc
     curried_doc = ("    Returns the function described below\n"
                    "    and overwrites its keyword arguments if necessary.\n\n")
     curried.__doc__ = curried_doc + doc
-    curried.__name__ = getattr(func, '__name__', '<curry>')
-    curried.__module__ = getattr(func, '__module__', None)
-    curried.__qualname__ = getattr(func, '__qualname__', None)
+    curried.__name__ = getattr(function, '__name__', '<curry>')
+    curried.__module__ = getattr(function, '__module__', None)
+    curried.__qualname__ = getattr(function, '__qualname__', None)
     '''
     return curried
 

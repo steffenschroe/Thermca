@@ -7,8 +7,8 @@ import pytest
 from numpy.testing import assert_allclose
 
 from thermca import (
-    Asm, BoundNode, Cube, Cyl, FilmLink, HeatSource, LPPart, Model, Network,
-    Node, Solid, Surf,
+    Assembly, BoundaryNode, Cube, Cylinder, FilmLink, HeatSource, LPPart, Model, Network,
+    Node, Solid, Surface,
 )
 from thermca.lpm.cyl import EQUAL_RAD
 from thermca.lpm.lp_system import LPSystem
@@ -18,14 +18,14 @@ from thermca.static_bcs import FilmBC, HeatBC, TempBC
 
 @pytest.fixture
 def material():
-    return Solid(condy=1., dens=1., spec_heat=1.)
+    return Solid(conductivity=1., density=1., specific_heat=1.)
 
 
 def test_point_scale_balanced_sources_without_parts():
     with Model() as model:
-        HeatSource(Node(capy=1.), 1.)
-        HeatSource(Node(capy=1., posn=(1., 0., 0.)), -1.)
-    result = Network(model).sim((0., 1.), progress_bar=False)
+        HeatSource(Node(capacity=1.), 1.)
+        HeatSource(Node(capacity=1., position=(1., 0., 0.)), -1.)
+    result = Network(model).simulate((0., 1.), progress_bar=False)
     assert len(result._data.times) > 1
     with patch.object(pp, 'heat_sources') as sources:
         result.plot(time_scale_type=plot.POINT_IN_TIME, draw_elements=False,
@@ -37,26 +37,26 @@ def test_point_scale_balanced_sources_without_parts():
 
 @pytest.mark.parametrize('film', [False, True])
 def test_static_equilibrium_and_hidden_temperature(material, film):
-    with Asm() as asm:
-        cube = Cube(width_div=2)
-        left = Surf('left', [cube.face.left])
-        right = Surf('right', [cube.face.right])
+    with Assembly() as asm:
+        cube = Cube(width_divisions=2)
+        left = Surface('left', [cube.face.left])
+        right = Surface('right', [cube.face.right])
     system = LPSystem(asm, 0., material, False)
     bc = FilmBC(right, 1., 0.) if film else TempBC(right, 0.)
     result = system.solve([TempBC(left, 0.), bc])
     with np.errstate(divide='raise', invalid='raise'), patch.object(
         pp, 'tube_cones'
     ) as cones, patch.object(pp, 'temp_clamping') as clamps:
-        result.plot(draw_asm=False, hide=(pp.TEMP,), plotter=Mock())
+        result.plot(draw_asm=False, hide=(pp.TEMPERATURE,), plotter=Mock())
     assert_allclose(cones.call_args.args[1], 0.)
     assert sum(len(call.args[0]) for call in clamps.call_args_list) == 2
 
 
 def test_static_heat_source_area_weights(material):
-    with Asm() as asm:
-        cyl = Cyl(rad_div=2, rad_div_mode=EQUAL_RAD)
-        base = Surf('base', [cyl.face.base])
-        end = Surf('end', [cyl.face.end])
+    with Assembly() as asm:
+        cyl = Cylinder(radial_divisions=2, radial_division_mode=EQUAL_RAD)
+        base = Surface('base', [cyl.face.base])
+        end = Surface('end', [cyl.face.end])
     result = LPSystem(asm, 0., material, False).solve(
         [HeatBC(base, 4.), TempBC(end, 0.)]
     )
@@ -67,19 +67,19 @@ def test_static_heat_source_area_weights(material):
     assert_allclose((radii / radii[0])**2, [1., 3.])
 
 
-@pytest.mark.parametrize('mode', [plot.POINT_IN_TIME, plot.SIM_SPAN])
+@pytest.mark.parametrize('mode', [plot.POINT_IN_TIME, plot.SIMULATION_SPAN])
 def test_lp_plot_extrema_and_frame_count(material, mode):
-    with Asm() as asm:
-        cube = Cube(width_div=5)
-        Surf('left', [cube.face.left])
-        Surf('right', [cube.face.right])
+    with Assembly() as asm:
+        cube = Cube(width_divisions=5)
+        Surface('left', [cube.face.left])
+        Surface('right', [cube.face.right])
     with Model() as model:
         for i, initial in enumerate((100., -50.)):
-            part = LPPart(asm, matl=material, init_temp=initial, posn=(4., i*2., 3.))
-            for surf in part.surf:
-                FilmLink(surf, BoundNode(temp=0.), 100.)
+            part = LPPart(asm, material=material, initial_temperature=initial, position=(4., i*2., 3.))
+            for surf in part.surface:
+                FilmLink(surf, BoundaryNode(temperature=0.), 100.)
     net = Network(model)
-    result = net.sim((0., .1), progress_bar=False)
+    result = net.simulate((0., .1), progress_bar=False)
     assert_allclose(plot._part_bounds(net), [[4., 0., 3.], [5., 3., 4.]])
     ti = len(result._data.times) // 2
     with patch.object(pp, 'glowing_scaled_spheres') as spheres, patch.object(
@@ -99,13 +99,13 @@ def test_lp_plot_extrema_and_frame_count(material, mode):
 
 
 def test_lp_scale_counts_only_drawn_paths(material):
-    with Asm() as asm:
+    with Assembly() as asm:
         cube = Cube()
-        Surf('left', [cube.face.left])
+        Surface('left', [cube.face.left])
     with Model() as model:
-        part = LPPart(asm, matl=material, init_temp=10.)
-        FilmLink(part.surf.left, BoundNode(temp=0., posn=(0., .5, .5)), 2.)
-    result = Network(model).sim((0., .1), progress_bar=False)
+        part = LPPart(asm, material=material, initial_temperature=10.)
+        FilmLink(part.surface.left, BoundaryNode(temperature=0., position=(0., .5, .5)), 2.)
+    result = Network(model).simulate((0., .1), progress_bar=False)
     with patch.object(pp, 'cond_cylinders') as cylinders, patch.object(
         pp, 'tube_cones'
     ) as cones:

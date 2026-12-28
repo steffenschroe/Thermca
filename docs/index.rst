@@ -38,6 +38,7 @@ comprehensive understanding of the
 
     quickstart
     thermca_api
+    api_migration
     libraries
     create_part_meshes
 

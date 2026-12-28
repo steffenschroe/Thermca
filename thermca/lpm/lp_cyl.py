@@ -8,7 +8,7 @@ from math import tau
 from numpy import array, linspace, zeros, ndarray, arange, int64, log
 from scipy.sparse import coo_matrix, csr_matrix
 
-from thermca.lpm.cyl import Cyl, EQUAL_RAD, EQUAL_VOL
+from thermca.lpm.cyl import Cylinder, EQUAL_RAD, EQUAL_VOL
 from thermca.lpm.lp_link_surf import LPFace
 
 
@@ -188,17 +188,17 @@ class LPCyl:
     rad_div_mode: str
 
     @classmethod
-    def from_cyl(cls, cyl: Cyl):
+    def from_cyl(cls, cyl: Cylinder):
         lp_cyl = cls(
             name=cyl.name,
-            lgth=cyl.lgth,
-            inner_rad=cyl.inner_rad,
-            outer_rad=cyl.outer_rad,
-            lgth_div=cyl.lgth_div,
-            rad_div=cyl.rad_div,
-            posn=array(cyl.posn),
+            lgth=cyl.length,
+            inner_rad=cyl.inner_radius,
+            outer_rad=cyl.outer_radius,
+            lgth_div=cyl.length_divisions,
+            rad_div=cyl.radial_divisions,
+            posn=array(cyl.position),
             dirn=array((1.0, 0.0, 0.0)),
-            rad_div_mode=cyl.rad_div_mode,
+            rad_div_mode=cyl.radial_division_mode,
         )
         lp_cyl.face = CylFaces(
             inner=(LPInner('inner', lp_cyl) if lp_cyl.inner_rad > 0.0 else None),

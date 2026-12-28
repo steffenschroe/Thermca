@@ -30,7 +30,7 @@ class ParameterStudy:
         runs = []
         for point in product(*grid.values()):
             overrides = dict(zip(grid, point))
-            result = network.sim(self.time_span, parameters=overrides, **self.options)
+            result = network.simulate(self.time_span, parameters=overrides, **self.options)
             runs.append((overrides, result))
         return StudyResult(runs)
 

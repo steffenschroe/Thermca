@@ -25,20 +25,20 @@ from thermca.materials import Fluid
 
 
 def _bound_layer_props(
-    surf_temp: ndarray, fluid_temp: ndarray, fluid: Fluid
+    surface_temperature: ndarray, fluid_temperature: ndarray, fluid: Fluid
 ) -> Tuple[ndarray, ndarray, ndarray]:
     """Helper function to calculate the temperature dependent fluid
     properties of the convection boundary layer.
 
     Args:
-        surf_temp: Surface temperature
-        fluid_temp: Bulk fluid temperature
+        surface_temperature: Surface temperature
+        fluid_temperature: Bulk fluid temperature
         fluid: Fluid
     """
-    bound_layer_temp = (surf_temp + fluid_temp) / 2.0
-    condy = fluid.condy_interp(bound_layer_temp)
-    vol_capy = fluid.vol_capy_interp(bound_layer_temp)
-    visc = fluid.visc_interp(bound_layer_temp)
+    bound_layer_temp = (surface_temperature + fluid_temperature) / 2.0
+    condy = fluid.interpolate_conductivity(bound_layer_temp)
+    vol_capy = fluid.interpolate_volumetric_capacity(bound_layer_temp)
+    visc = fluid.interpolate_viscosity(bound_layer_temp)
     return condy, vol_capy, visc
 
 
@@ -49,77 +49,77 @@ def _gap_bound_layer_props(
     properties of the convection boundary layer in gaps.
 
     Args:
-        surf_temp: Surface temperature
-        fluid_temp: Bulk fluid temperature
+        surface_temperature: Surface temperature
+        fluid_temperature: Bulk fluid temperature
         fluid: Fluid
     """
-    condy = fluid.condy_interp(bound_layer_temp)
-    vol_capy = fluid.vol_capy_interp(bound_layer_temp)
-    visc = fluid.visc_interp(bound_layer_temp)
+    condy = fluid.interpolate_conductivity(bound_layer_temp)
+    vol_capy = fluid.interpolate_volumetric_capacity(bound_layer_temp)
+    visc = fluid.interpolate_viscosity(bound_layer_temp)
     return condy, vol_capy, visc
 
 
 @curry
-def vert_surf(
-    surf_temp: ndarray,
-    fluid_temp: ndarray,
+def vertical_surface(
+    surface_temperature: ndarray,
+    fluid_temperature: ndarray,
     fluid: Fluid,
-    surf_hgt=0.5,
+    surface_height=0.5,
     factor=1.0,
 ) -> ndarray:
     """Free convection on a vertical surface [Jun00]_
 
     Args:
-        surf_temp: Surface temperature
-        fluid_temp: Bulk fluid temperature
+        surface_temperature: Surface temperature
+        fluid_temperature: Bulk fluid temperature
         fluid: Fluid
-        surf_hgt: Surface height
+        surface_height: Surface height
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    condy, vol_capy, visc = _bound_layer_props(surf_temp, fluid_temp, fluid)
+    condy, vol_capy, visc = _bound_layer_props(surface_temperature, fluid_temperature, fluid)
     prandtl = visc * vol_capy / condy
-    temp_diff = surf_temp - fluid_temp
-    grashof = 9.81 * abs(temp_diff) * surf_hgt**3 / ((273.15 + fluid_temp) * visc**2)
+    temp_diff = surface_temperature - fluid_temperature
+    grashof = 9.81 * abs(temp_diff) * surface_height**3 / ((273.15 + fluid_temperature) * visc**2)
     rayleigh = prandtl * grashof
     # TODO: may be handle each link separate because now sublinks of one link can have different film coefficients
     h = where(
         rayleigh <= 5.0e8,
-        0.55 * rayleigh**0.25 * condy / surf_hgt,
-        0.14 * rayleigh**0.33 * condy / surf_hgt,
+        0.55 * rayleigh**0.25 * condy / surface_height,
+        0.14 * rayleigh**0.33 * condy / surface_height,
     )
-    # nusselt = alpha * surf_height / condy
+    # nusselt = alpha * surf_height / conductivity
     return h * factor
 
 
 @curry
-def horiz_top_surf(
-    surf_temp: ndarray,
-    fluid_temp: ndarray,
+def horizontal_top_surface(
+    surface_temperature: ndarray,
+    fluid_temperature: ndarray,
     fluid: Fluid,
-    surf_width=0.5,
+    surface_width=0.5,
     factor=1.0,
 ) -> ndarray:
     """Free convection on a horizontal top surface [Jun10]_
 
     Args:
-        surf_temp: Surface temperature
-        fluid_temp: Bulk fluid temperature
+        surface_temperature: Surface temperature
+        fluid_temperature: Bulk fluid temperature
         fluid: Fluid
-        surf_width: Surface width
+        surface_width: Surface width
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    half_surf_width = surf_width / 2  # Characteristic length
-    condy, vol_capy, visc = _bound_layer_props(surf_temp, fluid_temp, fluid)
+    half_surf_width = surface_width / 2  # Characteristic length
+    condy, vol_capy, visc = _bound_layer_props(surface_temperature, fluid_temperature, fluid)
     prandtl = visc * vol_capy / condy
-    temp_diff = surf_temp - fluid_temp
+    temp_diff = surface_temperature - fluid_temperature
     grashof = (
-        9.81 * abs(temp_diff) * half_surf_width**3 / ((273.15 + fluid_temp) * visc**2)
+        9.81 * abs(temp_diff) * half_surf_width**3 / ((273.15 + fluid_temperature) * visc**2)
     )
     rayleigh = prandtl * grashof
 
@@ -132,18 +132,18 @@ def horiz_top_surf(
             0.5 * rayleigh**0.25 * condy / half_surf_width,
         ),
     )
-    # nusselt = alpha * surf_height / condy
+    # nusselt = alpha * surf_height / conductivity
     return h * factor
 
 
 @curry
-def vert_gap(
-    surf0_temp: ndarray,
-    surf1_temp: ndarray,
+def vertical_gap(
+    surface0_temperature: ndarray,
+    surface1_temperature: ndarray,
     fluid=None,
     gap_fluid: Fluid = air,
     width=0.1,
-    hgt=1.0,
+    height=1.0,
     factor=1.0,
 ):
     """Free convection in a vertical gap [VDI10]_
@@ -151,27 +151,27 @@ def vert_gap(
     Natural convection heat transfer in a closed vertical gap.
 
     Args:
-        surf0_temp: Surface temperature
-        surf1_temp: Surface temperature
+        surface0_temperature: Surface temperature
+        surface1_temperature: Surface temperature
         fluid: Not used
         gap_fluid: Fluid in the vertical enclosure
         width: Gap width
-        hgt: Gap height
+        height: Gap height
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
     # TODO: test
-    bound_layer_temp = (surf0_temp + surf1_temp) / 2.0
+    bound_layer_temp = (surface0_temperature + surface1_temperature) / 2.0
     condy, vol_capy, visc = _gap_bound_layer_props(bound_layer_temp, gap_fluid)
     prandtl = visc * vol_capy / condy
-    temp_diff = surf0_temp - surf1_temp
+    temp_diff = surface0_temperature - surface1_temperature
     grashof = 9.81 * abs(temp_diff) * width**3 / ((273.15 + bound_layer_temp) * visc**2)
     rayleigh = prandtl * grashof
     nusselt = where(
         rayleigh < 1e7,
-        0.42 * prandtl**0.012 * rayleigh**0.25 * (hgt / width) ** -0.25,
+        0.42 * prandtl**0.012 * rayleigh**0.25 * (height / width) ** -0.25,
         0.049 * rayleigh**0.33,
     )
     h = where(nusselt >= 1.0, nusselt * condy / width, condy / width)  # heat conduction
@@ -179,12 +179,12 @@ def vert_gap(
 
 
 @curry
-def horiz_gap(
-    surf0_temp: ndarray,
-    surf1_temp: ndarray,
+def horizontal_gap(
+    surface0_temperature: ndarray,
+    surface1_temperature: ndarray,
     fluid=None,  # for convenient use
     gap_fluid: Fluid = air,
-    hgt=1.0,
+    height=1.0,
     factor=1.0,
 ):
     """Free convection in a horizontal gap [VDI10]_
@@ -192,36 +192,36 @@ def horiz_gap(
     Natural convection heat transfer in a closed horizontal gap.
 
     Args:
-        surf0_temp: Surface temperature
-        surf1_temp: Surface temperature
+        surface0_temperature: Surface temperature
+        surface1_temperature: Surface temperature
         fluid: Not used
         gap_fluid: Fluid in the horizontal enclosure
-        hgt: Gap height
+        height: Gap height
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
     # TODO: test
-    bound_layer_temp = (surf0_temp + surf1_temp) / 2.0
+    bound_layer_temp = (surface0_temperature + surface1_temperature) / 2.0
     condy, vol_capy, visc = _gap_bound_layer_props(bound_layer_temp, gap_fluid)
     prandtl = visc * vol_capy / condy
-    temp_diff = surf0_temp - surf1_temp
-    grashof = 9.81 * abs(temp_diff) * hgt**3 / ((273.15 + bound_layer_temp) * visc**2)
+    temp_diff = surface0_temperature - surface1_temperature
+    grashof = 9.81 * abs(temp_diff) * height**3 / ((273.15 + bound_layer_temp) * visc**2)
     rayleigh = prandtl * grashof
     nusselt = where(rayleigh < 2.2e4, 0.208 * rayleigh**0.25, 0.092 * rayleigh**0.33)
-    h = where(rayleigh > 1708.0, nusselt * condy / hgt, condy / hgt)  # heat conduction
+    h = where(rayleigh > 1708.0, nusselt * condy / height, condy / height)  # heat conduction
     return h * factor
 
 
 @curry
-def horiz_cyl_gap(
-    surf0_temp: ndarray,
-    surf1_temp: ndarray,
+def horizontal_cylinder_gap(
+    surface0_temperature: ndarray,
+    surface1_temperature: ndarray,
     fluid=None,  # for convenient use
     gap_fluid: Fluid = air,
-    inr_rad=0.1,
-    out_rad=0.2,
+    inner_radius=0.1,
+    outer_radius=0.2,
     factor=1.0,
 ):
     """Free convection in a horizontal cylindrical gap [Ito70]_
@@ -235,27 +235,27 @@ def horiz_cyl_gap(
     in both directions.
 
     Args:
-        surf0_temp: Surface temperature
-        surf1_temp: Surface temperature
+        surface0_temperature: Surface temperature
+        surface1_temperature: Surface temperature
         fluid: Not used
         gap_fluid: Fluid in the cylindrical enclosure
-        inr_rad: Inner gap radius
-        out_rad: Outer gap radius
+        inner_radius: Inner gap radius
+        outer_radius: Outer gap radius
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    bound_layer_temp = (surf0_temp + surf1_temp) / 2.0
+    bound_layer_temp = (surface0_temperature + surface1_temperature) / 2.0
     condy, vol_capy, visc = _gap_bound_layer_props(bound_layer_temp, gap_fluid)
     prandtl = visc * vol_capy / condy
-    temp_diff = surf0_temp - surf1_temp
-    char_width = sqrt(out_rad * inr_rad) * log(out_rad / inr_rad)
+    temp_diff = surface0_temperature - surface1_temperature
+    char_width = sqrt(outer_radius * inner_radius) * log(outer_radius / inner_radius)
     grashof = (
         9.81 * abs(temp_diff) * char_width**3 / ((273.15 + bound_layer_temp) * visc**2)
     )
     rayleigh = prandtl * grashof
-    nusselt = 0.2 * rayleigh**0.25 * sqrt(out_rad / inr_rad)
+    nusselt = 0.2 * rayleigh**0.25 * sqrt(outer_radius / inner_radius)
 
     h = where(
         nusselt > 1.0,
@@ -266,14 +266,14 @@ def horiz_cyl_gap(
 
 
 @curry
-def vert_cyl_gap(
-    surf0_temp: ndarray,
-    surf1_temp: ndarray,
+def vertical_cylinder_gap(
+    surface0_temperature: ndarray,
+    surface1_temperature: ndarray,
     fluid=None,  # for convenient use
     gap_fluid: Fluid = air,
-    inr_rad=0.1,
-    out_rad=0.2,
-    hgt=1.0,
+    inner_radius=0.1,
+    outer_radius=0.2,
+    height=1.0,
     factor=1.0,
 ):
     """Free convection in a vertical cylindrical gap [VDI10]_
@@ -287,30 +287,30 @@ def vert_cyl_gap(
     in both directions.
 
     Args:
-        surf0_temp: Surface temperature
-        surf1_temp: Surface temperature
+        surface0_temperature: Surface temperature
+        surface1_temperature: Surface temperature
         fluid: Not used
         gap_fluid: Fluid in the cylindrical enclosure
-        inr_rad: Inner gap radius
-        out_rad: Outer gap radius
-        hgt: Gap height
+        inner_radius: Inner gap radius
+        outer_radius: Outer gap radius
+        height: Gap height
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
     # TODO: test
-    bound_layer_temp = (surf0_temp + surf1_temp) / 2.0
+    bound_layer_temp = (surface0_temperature + surface1_temperature) / 2.0
     condy, vol_capy, visc = _gap_bound_layer_props(bound_layer_temp, gap_fluid)
     prandtl = visc * vol_capy / condy
-    temp_diff = surf0_temp - surf1_temp
-    char_width = sqrt(out_rad * inr_rad) * log(out_rad / inr_rad)
+    temp_diff = surface0_temperature - surface1_temperature
+    char_width = sqrt(outer_radius * inner_radius) * log(outer_radius / inner_radius)
     grashof = (
         9.81 * abs(temp_diff) * char_width**3 / ((273.15 + bound_layer_temp) * visc**2)
     )
     rayleigh = prandtl * grashof
 
-    n = (rayleigh * (hgt / char_width) ** 3) ** -0.25 * (hgt / inr_rad)
+    n = (rayleigh * (height / char_width) ** 3) ** -0.25 * (height / inner_radius)
     c1 = empty_like(n)
     c2 = empty_like(n)
     n1 = empty_like(n)
@@ -324,9 +324,9 @@ def vert_cyl_gap(
         else:
             c1[i], c2[i], n1[i], n2[i] = 0.49, 862.0, 0.95, 0.8
 
-    nusselt = (c1 * rayleigh * (hgt / char_width) ** 2) / (
-        c2 * (hgt / out_rad) ** 4 * (inr_rad / hgt)
-        + (rayleigh * (hgt / char_width) ** 3) ** n1 * (inr_rad / hgt) ** n2
+    nusselt = (c1 * rayleigh * (height / char_width) ** 2) / (
+        c2 * (height / outer_radius) ** 4 * (inner_radius / height)
+        + (rayleigh * (height / char_width) ** 3) ** n1 * (inner_radius / height) ** n2
     )
     h = where(
         nusselt > 1.0,
@@ -337,97 +337,97 @@ def vert_cyl_gap(
 
 
 @curry
-def horiz_cyl(
-    surf_temp,
-    air_temp,
+def horizontal_cylinder_in_air(
+    surface_temperature,
+    air_temperature,
     fluid=None,  # For convenient use
-    rad=0.5,
+    radius=0.5,
     factor=1.0,
 ):
     """Free convection on a horizontal cylinder in air [Jun10]_
 
     Args:
-        surf_temp: Surface temperature
-        air_temp: Bulk fluid (air) temperature
+        surface_temperature: Surface temperature
+        air_temperature: Bulk fluid (air) temperature
         fluid: Not used
-        rad: Cylinder radius
+        radius: Cylinder radius
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    temp_diff = abs(surf_temp - air_temp)
+    temp_diff = abs(surface_temperature - air_temperature)
     return (
-        1.34 * temp_diff**0.33 + 0.164 * (temp_diff / (rad * 2) ** 7) ** 0.1
+        1.34 * temp_diff**0.33 + 0.164 * (temp_diff / (radius * 2) ** 7) ** 0.1
     ) * factor
 
 
 @curry
-def vert_cyl(
-    surf_temp: ndarray,
-    fluid_temp: ndarray,
+def vertical_cylinder(
+    surface_temperature: ndarray,
+    fluid_temperature: ndarray,
     fluid: Fluid,
-    surf_hgt=0.5,
-    surf_rad=0.5,
+    surface_height=0.5,
+    surface_radius=0.5,
     factor=1.0,
 ) -> ndarray:
     """Free convection on a vertical cylinder [Jun10]_
 
     Args:
-        surf_temp: Surface temperature
-        fluid_temp: Bulk fluid temperature
+        surface_temperature: Surface temperature
+        fluid_temperature: Bulk fluid temperature
         fluid: Fluid
-        surf_hgt: Cylinder surface height
-        surf_rad: Cylinder surface radius
+        surface_height: Cylinder surface height
+        surface_radius: Cylinder surface radius
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    condy, vol_capy, visc = _bound_layer_props(surf_temp, fluid_temp, fluid)
+    condy, vol_capy, visc = _bound_layer_props(surface_temperature, fluid_temperature, fluid)
     prandtl = visc * vol_capy / condy
-    temp_diff = surf_temp - fluid_temp
-    grashof = 9.81 * abs(temp_diff) * surf_hgt**3 / ((273.15 + fluid_temp) * visc**2)
+    temp_diff = surface_temperature - fluid_temperature
+    grashof = 9.81 * abs(temp_diff) * surface_height**3 / ((273.15 + fluid_temperature) * visc**2)
     rayleigh = prandtl * grashof
 
     # TODO: may be handle each link separate because now sublinks of one link can have different film coefficients
     laminar = rayleigh <= 5.0e8
     exponent = where(laminar, 0.25, 0.33)
-    scale = where(laminar, 0.55, 0.14) * condy / surf_hgt
+    scale = where(laminar, 0.55, 0.14) * condy / surface_height
     h_wall = scale * rayleigh**exponent
     # Combine the Grashof powers in the curvature term so it tends to zero
     # at equal temperatures. The correction contributes Gr**(-0.225).
-    curvature = 1.43 * (surf_hgt / (2 * surf_rad)) ** 0.9
+    curvature = 1.43 * (surface_height / (2 * surface_radius)) ** 0.9
     h = h_wall + scale * curvature * prandtl**exponent * grashof ** (exponent - 0.225)
-    # nusselt = alpha * surf_height / condy
+    # nusselt = alpha * surf_height / conductivity
     return h * factor
 
 
 @curry
-def horiz_cyl(
-    surf_temp: ndarray,
-    fluid_temp: ndarray,
+def horizontal_cylinder(
+    surface_temperature: ndarray,
+    fluid_temperature: ndarray,
     fluid: Fluid,
-    rad=0.5,
+    surface_radius=0.5,
     factor=1.0,
 ) -> ndarray:
     """Free convection on a horizontal cylinder [Chu75]_
 
     Args:
-        surf_temp: Surface temperature
-        fluid_temp: Bulk fluid temperature
+        surface_temperature: Surface temperature
+        fluid_temperature: Bulk fluid temperature
         fluid: Fluid
-        rad: Cylinder surface radius
+        surface_radius: Cylinder surface radius
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    dia = rad * 2
-    condy, vol_capy, visc = _bound_layer_props(surf_temp, fluid_temp, fluid)
+    dia = surface_radius * 2
+    condy, vol_capy, visc = _bound_layer_props(surface_temperature, fluid_temperature, fluid)
     prandtl = visc * vol_capy / condy
-    temp_diff = surf_temp - fluid_temp
-    grashof = 9.81 * abs(temp_diff) * dia**3 / ((273.15 + fluid_temp) * visc**2)
+    temp_diff = surface_temperature - fluid_temperature
+    grashof = 9.81 * abs(temp_diff) * dia**3 / ((273.15 + fluid_temperature) * visc**2)
     rayleigh = prandtl * grashof
 
     # At equilibrium the correlation has a finite limit and heat flow is zero.

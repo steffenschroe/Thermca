@@ -2,20 +2,20 @@
 import numpy as np
 import pytest
 
-from thermca import Asm, Cube, Solid, Surf
+from thermca import Assembly, Cube, Solid, Surface
 from thermca.lpm.lp_io import LPIO, film_marg_series
 from thermca.lpm.lp_system import LPSystem
 
 
 @pytest.mark.parametrize('variable_material', [False, True])
 def test_joint_cache_matches_fresh_assembly(variable_material):
-    with Asm() as assembly:
-        block = Cube(width_div=2)
+    with Assembly() as assembly:
+        block = Cube(width_divisions=2)
         # The corner contributes twice to this surface's margin: accumulation
         # must retain both contributions when a cached column is refreshed.
-        Surf(name='contact', faces=[block.face.top, block.face.left])
-        Surf(name='side', faces=[block.face.right])
-    material = Solid(condy=[[0., 100.], [1., 3.]], dens=1., spec_heat=1.)
+        Surface(name='contact', faces=[block.face.top, block.face.left])
+        Surface(name='side', faces=[block.face.right])
+    material = Solid(conductivity=[[0., 100.], [1., 3.]], density=1., specific_heat=1.)
     system = LPSystem(assembly, init_temp=0., matl=material,
                       temp_dependent=variable_material)
     indices = np.array([0, 1])

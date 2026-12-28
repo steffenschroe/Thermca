@@ -2,20 +2,20 @@
 
 import numpy as np
 
-from thermca.pointnodes import Node, MatlNode, StatNode, BoundNode
-from thermca.links import CondLink, FilmLink, FlowLink
+from thermca.pointnodes import Node, MaterialNode, StationaryNode, BoundaryNode
+from thermca.links import ConductanceLink, FilmLink, FlowLink
 from thermca.fem.fe_part import FEPart, FEPartSurf
 from thermca.lpm.lp_part import LPPart, LPPartSurf
 
-_DYNAMIC = (Node, MatlNode, LPPart, FEPart)
-_PORTS = (Node, MatlNode, StatNode, BoundNode, LPPartSurf, FEPartSurf)
-_LINKS = (CondLink, FilmLink, FlowLink)
+_DYNAMIC = (Node, MaterialNode, LPPart, FEPart)
+_PORTS = (Node, MaterialNode, StationaryNode, BoundaryNode, LPPartSurf, FEPartSurf)
+_LINKS = (ConductanceLink, FilmLink, FlowLink)
 QUANTITIES = {
-    'temperature': ('temp', 'degC', _PORTS + (LPPart, FEPart)),
-    'capacity': ('capy', 'J/K', _DYNAMIC),
-    'heat_source': ('heat_src', 'W', _PORTS),
+    'temperature': ('temperature', 'degC', _PORTS + (LPPart, FEPart)),
+    'capacity': ('capacity', 'J/K', _DYNAMIC),
+    'heat_source': ('heat_source', 'W', _PORTS),
     'heat_flow': ('heat', 'W', _LINKS),
-    'conductance': ('cond', 'W/K', _LINKS),
+    'conductance': ('conductance', 'W/K', _LINKS),
     'film_coefficient': ('film', 'W/(m^2 K)', (FilmLink,)),
     'heat_flux': ('flux', 'W/m^2', (FilmLink,)),
 }

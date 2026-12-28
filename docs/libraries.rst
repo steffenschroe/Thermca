@@ -24,13 +24,13 @@ Film coefficients
 
 Free convection
 ===============
-.. automodule:: thermca.lib.free_conv
+.. automodule:: thermca.lib.free_convection
     :members:
     :noindex:
 
 Forced convection
 =================
-.. automodule:: thermca.lib.forced_conv
+.. automodule:: thermca.lib.forced_convection
     :members:
     :noindex:
 
@@ -42,7 +42,7 @@ Thermal radiation
 
 Combinded heat transfer
 =======================
-.. automodule:: thermca.lib.combd_film
+.. automodule:: thermca.lib.combined_film
     :members:
     :noindex:
 

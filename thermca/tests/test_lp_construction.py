@@ -1,9 +1,9 @@
 from itertools import product
 
-from thermca.lpm.asm import Asm
+from thermca.lpm.asm import Assembly
 from thermca.lpm.cube import Cube
-from thermca.lpm.cyl import Cyl
-from thermca.lpm.asm import Surf, ForceConts
+from thermca.lpm.cyl import Cylinder
+from thermca.lpm.asm import Surface, ForcedContacts
 from thermca.lpm.lp_construction import (
     create_lp_elems, find_body_contacts, add_force_cont_pairs_to_grouped_conts
 )
@@ -24,12 +24,12 @@ def test_find_body_contacts():
 
     # # Test block to block contacts
 
-    with Asm() as asm:
+    with Assembly() as asm:
         for posn, name in zip(
                 product([-1., 0., 1], [-1., 0., 1], [-1., 0., 1]),
                 product(['left', 'mid', 'rgt'], ['lwr', 'mid', 'upr'], ['back', 'mid', 'fnt'])
         ):
-            Cube(posn=posn, name='_'.join(name))
+            Cube(position=posn, name='_'.join(name))
 
     # Create lumped parameter objects from geometry objects
     lp_blocks, lp_cyls, lp_link_surfs, force_cont_pairs = create_lp_elems(asm)
@@ -98,21 +98,21 @@ def test_find_body_contacts():
     assert contact_names == expected_contacts
     # for cont in contacts:
     #     print(f"('{cont[0].body.name}.{cont[0].name}', '{cont[1].body.name}.{cont[1].name}'),")
-    # from thermca.plot.asm import asm as plot_asm
-    # plot_asm(asm, contacts, dpi=200).show()
+    # from thermca.plot.asm import assembly as plot_asm
+    # plot_asm(assembly, contacts, dpi=200).show()
 
     # # Test cylinder to cylinder contacts
 
-    with Asm() as asm:
-        Cyl('left_out', posn=(-1., 0., 0.), inner_rad=3., outer_rad=4., lgth=1.)
-        Cyl('left_mid', posn=(-1., 0., 0.), inner_rad=2., outer_rad=3., lgth=1.)
-        Cyl('left_inr', posn=(-1., 0., 0.), inner_rad=1., outer_rad=2., lgth=1.)
-        Cyl('mid_out', posn=(0., 0., 0.), inner_rad=3., outer_rad=4., lgth=1.)
-        Cyl('mid_mid', posn=(0., 0., 0.), inner_rad=2., outer_rad=3., lgth=1.)
-        Cyl('mid_inr', posn=(0., 0., 0.), inner_rad=1., outer_rad=2., lgth=1.)
-        Cyl('rgt_out', posn=(1., 0., 0.), inner_rad=3., outer_rad=4., lgth=1.)
-        Cyl('rgt_mid', posn=(1., 0., 0.), inner_rad=2., outer_rad=3., lgth=1.)
-        Cyl('rgt_inr', posn=(1., 0., 0.), inner_rad=1., outer_rad=2., lgth=1.)
+    with Assembly() as asm:
+        Cylinder('left_out', position=(-1., 0., 0.), inner_radius=3., outer_radius=4., length=1.)
+        Cylinder('left_mid', position=(-1., 0., 0.), inner_radius=2., outer_radius=3., length=1.)
+        Cylinder('left_inr', position=(-1., 0., 0.), inner_radius=1., outer_radius=2., length=1.)
+        Cylinder('mid_out', position=(0., 0., 0.), inner_radius=3., outer_radius=4., length=1.)
+        Cylinder('mid_mid', position=(0., 0., 0.), inner_radius=2., outer_radius=3., length=1.)
+        Cylinder('mid_inr', position=(0., 0., 0.), inner_radius=1., outer_radius=2., length=1.)
+        Cylinder('rgt_out', position=(1., 0., 0.), inner_radius=3., outer_radius=4., length=1.)
+        Cylinder('rgt_mid', position=(1., 0., 0.), inner_radius=2., outer_radius=3., length=1.)
+        Cylinder('rgt_inr', position=(1., 0., 0.), inner_radius=1., outer_radius=2., length=1.)
         # Create lumped parameter objects from geometry objects
 
     lp_blocks, lp_cyls, lp_link_surfs, force_cont_pairs = create_lp_elems(asm)
@@ -142,16 +142,16 @@ def test_find_body_contacts():
 
     # # Test block to cylinder contacts
 
-    with Asm() as asm:
-        Cyl('inr_cyl', posn=(0., 0., 0.), inner_rad=0., outer_rad=1., lgth=1.)
-        Cyl('out_cyl', posn=(0., 0., 0.), inner_rad=1., outer_rad=2., lgth=1.)
+    with Assembly() as asm:
+        Cylinder('inr_cyl', position=(0., 0., 0.), inner_radius=0., outer_radius=1., length=1.)
+        Cylinder('out_cyl', position=(0., 0., 0.), inner_radius=1., outer_radius=2., length=1.)
         width2 = 1./(2.**.5)
-        Cube('left_inr', posn=(-1., -width2, -width2), width=1., hgt=width2 * 2, depth=width2 * 2)
-        Cube('left_out', posn=(-1., 1., -.5), width=1., hgt=1., depth=1.)
-        Cube('left_out', posn=(-1., 2., -.5), width=1., hgt=1., depth=1.)
-        Cube('right_inr', posn=(1., -width2, -width2), width=1., hgt=width2 * 2, depth=width2 * 2)
-        Cube('right_out', posn=(1., 1., -.5), width=1., hgt=1., depth=1.)
-        Cube('right_out', posn=(1., 2., -.5), width=1., hgt=1., depth=1.)
+        Cube('left_inr', position=(-1., -width2, -width2), width=1., height=width2 * 2, depth=width2 * 2)
+        Cube('left_out', position=(-1., 1., -.5), width=1., height=1., depth=1.)
+        Cube('left_out', position=(-1., 2., -.5), width=1., height=1., depth=1.)
+        Cube('right_inr', position=(1., -width2, -width2), width=1., height=width2 * 2, depth=width2 * 2)
+        Cube('right_out', position=(1., 1., -.5), width=1., height=1., depth=1.)
+        Cube('right_out', position=(1., 2., -.5), width=1., height=1., depth=1.)
 
     lp_blocks, lp_cyls, lp_link_surfs, force_cont_pairs = create_lp_elems(asm)
     block_block_conts, cyl_cyl_conts, block_cyl_conts = find_body_contacts(lp_blocks, lp_cyls)
@@ -169,14 +169,14 @@ def test_find_body_contacts():
 
     # # Test grouping of forced contact pairs
 
-    with Asm() as asm:
-        bl = Cube('block_left', posn=(-1., 0., 0.))
-        br = Cube('block_right', posn=(0., 0., 0.))
-        cl = Cyl('cyl_left',  posn=(1., 0., 0.), inner_rad=.1)
-        cr = Cyl('cyl_right', posn=(2., 0., 0.), inner_rad=.1)
-        ForceConts([(bl.face.btm, br.face.btm)])
-        ForceConts([(br.face.top, cl.face.outer)])
-        ForceConts([(cl.face.inner, cr.face.inner)])
+    with Assembly() as asm:
+        bl = Cube('block_left', position=(-1., 0., 0.))
+        br = Cube('block_right', position=(0., 0., 0.))
+        cl = Cylinder('cyl_left',  position=(1., 0., 0.), inner_radius=.1)
+        cr = Cylinder('cyl_right', position=(2., 0., 0.), inner_radius=.1)
+        ForcedContacts([(bl.face.bottom, br.face.bottom)])
+        ForcedContacts([(br.face.top, cl.face.outer)])
+        ForcedContacts([(cl.face.inner, cr.face.inner)])
 
     lp_blocks, lp_cyls, lp_link_surfs, force_cont_pairs = create_lp_elems(asm)
 
@@ -200,6 +200,6 @@ def test_find_body_contacts():
     # print(block_cyl_names)
     assert block_cyl_names, [('block_right.right', 'cyl_left.base'), ('block_right.top', 'cyl_left.outer')]
 
-    # from thermca.plot.asm import asm as plot_asm
-    # plot_asm(asm, block_block_conts + cyl_cyl_conts + block_cyl_conts, dpi=200).show()
+    # from thermca.plot.asm import assembly as plot_asm
+    # plot_asm(assembly, block_block_conts + cyl_cyl_conts + block_cyl_conts, dpi=200).show()
 

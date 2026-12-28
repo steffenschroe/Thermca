@@ -5,9 +5,9 @@ from typing import TYPE_CHECKING, Union
 from numpy import array
 from scipy import spatial
 
-from thermca.lpm.asm import Surf
+from thermca.lpm.asm import Surface
 from thermca.lpm.cube import Cube
-from thermca.lpm.cyl import Cyl
+from thermca.lpm.cyl import Cylinder
 
 if TYPE_CHECKING:
     from thermca.lpm.lp_cube import LPCube
@@ -37,9 +37,9 @@ class LPLinkSurf:
     @classmethod
     def from_link_surf(
         cls,
-        link_surf: Surf,
+        link_surf: Surface,
         blocks: list[Cube],
-        cyls: list[Cyl],
+        cyls: list[Cylinder],
         lp_blocks: list[LPCube],
         lp_cyls: list[LPCyl],
     ):

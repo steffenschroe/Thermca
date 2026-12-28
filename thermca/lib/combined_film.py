@@ -16,7 +16,7 @@ OPPOSING = 'opposing'
 TRANSVERSE = 'transverse'
 
 
-def mix_conv(film0, film1, flow=ASSISTING):
+def mix_convection(film0, film1, flow=ASSISTING):
     """Mixed free and forced convection
 
     This is a common approach to describe combined acting of forced
@@ -53,25 +53,25 @@ def mix_conv(film0, film1, flow=ASSISTING):
             "Value of flow argument must be ASSISTING, " "OPPOSING or TRANSVERSE"
         )
 
-    def mix_film_func_func(surf_temp, fluid_temp, fluid):
+    def mix_film_func_func(surface_temperature, fluid_temperature, fluid):
         return abs(
             operator_func(
-                film0(surf_temp, fluid_temp, fluid) ** exponent,
-                film1(surf_temp, fluid_temp, fluid) ** exponent,
+                film0(surface_temperature, fluid_temperature, fluid) ** exponent,
+                film1(surface_temperature, fluid_temperature, fluid) ** exponent,
             )
         ) ** (1 / exponent)
 
-    def mix_film_func_scalar(surf_temp, fluid_temp, fluid):
+    def mix_film_func_scalar(surface_temperature, fluid_temperature, fluid):
         return abs(
             operator_func(
-                film0(surf_temp, fluid_temp, fluid) ** exponent, film1**exponent
+                film0(surface_temperature, fluid_temperature, fluid) ** exponent, film1**exponent
             )
         ) ** (1 / exponent)
 
-    def mix_film_scalar_func(surf_temp, fluid_temp, fluid):
+    def mix_film_scalar_func(surface_temperature, fluid_temperature, fluid):
         return abs(
             operator_func(
-                film0**exponent, film1(surf_temp, fluid_temp, fluid) ** exponent
+                film0**exponent, film1(surface_temperature, fluid_temperature, fluid) ** exponent
             )
         ) ** (1 / exponent)
 
@@ -90,11 +90,11 @@ def mix_conv(film0, film1, flow=ASSISTING):
 
 
 @curry
-def conv_radn_room_at_room_temps(
-    surf_temp,
-    surroundings_temp,
+def convection_radiation_room_at_room_temperatures(
+    surface_temperature,
+    surroundings_temperature,
     fluid=None,  # for convenient use
-    emis_coef=0.95,
+    emission_coefficient=0.95,
     factor=1.0,
 ):
     """Heat exchange between a surface and surrounding room at room
@@ -104,14 +104,14 @@ def conv_radn_room_at_room_temps(
     as surrounding.
     The heat exchange includes temperature dependent free convection
     derived from vertical surface models. The model for turbulent flow
-    is used. This is a rough estimation and gives good results for
+    is used. This is a roughness estimation and gives good results for
     surface heights above 1 m and shows higher deviations at small
     heights. A slight part of forced convection is assumed because
     of moving people, fan heaters and other things moving the air
     [Jun10]_. It is modeled as an 30% increase of free convection.
     Heat radiation is assumed as constant. This is a good
     approximation with both temperatures in the range of 15°C to 25°C
-    and only a very rough approximation with both temperatures in the
+    and only a very roughness approximation with both temperatures in the
     range of 0°C to 40°C. The resulting emissivity of the surface and
     the surrounding surfaces is assumed as the factor of the two
     emissivities, with surroundings at .8. This approximation is very
@@ -119,28 +119,28 @@ def conv_radn_room_at_room_temps(
     because typically either small or high emissivities occur.
 
     Args:
-        surf_temp: Surface temperature
-        surroundings_temp: Temperature of surrounding air and
+        surface_temperature: Surface temperature
+        surroundings_temperature: Temperature of surrounding air and
             surrounding surfaces in radiation exchange
         fluid: Not used
-        emis_coef: Emission coefficient of the surface
+        emission_coefficient: Emission coefficient of the surface
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
     return (
-        emis_coef * (0.8 * 1e8 * 5.6703e-8)  # radiation
-        + (1.7 * 1.3) * abs(surf_temp - surroundings_temp) ** 0.33  # convection
+        emission_coefficient * (0.8 * 1e8 * 5.6703e-8)  # radiation
+        + (1.7 * 1.3) * abs(surface_temperature - surroundings_temperature) ** 0.33  # convection
     ) * factor
 
 
 @curry
-def conv_radn_room(
-    surf_temp,
-    surroundings_temp,
+def convection_radiation_room(
+    surface_temperature,
+    surroundings_temperature,
     fluid=None,  # for convenient use
-    emis_coef=0.95,
+    emission_coefficient=0.95,
     factor=1.0,
 ):
     """Heat exchange between a surface and surrounding room.
@@ -149,7 +149,7 @@ def conv_radn_room(
     as surrounding.
     The heat exchange includes temperature dependent free convection
     derived from vertical surface models. The model for turbulent flow
-    is used. This is a rough estimation and gives good results for
+    is used. This is a roughness estimation and gives good results for
     surface heights above 1 m and shows higher deviations at small
     heights. A slight part of forced convection is assumed because
     of moving people, fan heaters and other things moving the air
@@ -164,11 +164,11 @@ def conv_radn_room(
     because typically either small or high emissivities occur.
 
     Args:
-        surf_temp: Surface temperature
-        surroundings_temp: Temperature of surrounding air and
+        surface_temperature: Surface temperature
+        surroundings_temperature: Temperature of surrounding air and
             surrounding surfaces in radiation exchange
         fluid: Not used
-        emis_coef: Emission coefficient of the surface
+        emission_coefficient: Emission coefficient of the surface
         factor: Factor by which the result gets multiplied
 
     Returns:
@@ -177,21 +177,21 @@ def conv_radn_room(
     # CPython constant folding: expression parts with side by side standing constant
     # numbers are preevaluated by the byte code compiler
     return (
-        emis_coef
+        emission_coefficient
         * (0.8 * 5.6703e-8 * 4.0)
-        * ((surf_temp + surroundings_temp) / 2 + 273.15) ** 3  # Radiation
+        * ((surface_temperature + surroundings_temperature) / 2 + 273.15) ** 3  # Radiation
         + (1.7 * 1.3)
-        * abs(surf_temp - surroundings_temp) ** 0.33  # Free and forced convection
+        * abs(surface_temperature - surroundings_temperature) ** 0.33  # Free and forced convection
     ) * factor
 
 
 @curry
-def free_conv_radn_plate_in_air(
-    surf_temp,
-    surroundings_temp,
+def free_convection_radiation_plate_in_air(
+    surface_temperature,
+    surroundings_temperature,
     fluid=None,  # for convenient use
-    lgth=0.5,
-    emis_coef=0.95,
+    length=0.5,
+    emission_coefficient=0.95,
     factor=1.0,
 ):
     """Free convection and radiation on a plate in air
@@ -217,20 +217,20 @@ def free_conv_radn_plate_in_air(
     emissivities occur.
 
     Args:
-        surf_temp: Plate surface temperature
-        surroundings_temp: Temperature of surrounding air and
+        surface_temperature: Plate surface temperature
+        surroundings_temperature: Temperature of surrounding air and
             surrounding surfaces in radiation exchange
         fluid: Not used
-        lgth: Height or length of plate
-        emis_coef: Emission coefficient of the plate surface
+        length: Height or length of plate
+        emission_coefficient: Emission coefficient of the plate surface
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
     return (
-        emis_coef
+        emission_coefficient
         * (0.8 * 5.6703e-8 * 4.0)
-        * ((surf_temp + surroundings_temp) / 2 + 273.15) ** 3  # Radiation
-        + 1.37 * (abs(surf_temp - surroundings_temp) / lgth) ** 0.25  # Free convection
+        * ((surface_temperature + surroundings_temperature) / 2 + 273.15) ** 3  # Radiation
+        + 1.37 * (abs(surface_temperature - surroundings_temperature) / length) ** 0.25  # Free convection
     ) * factor

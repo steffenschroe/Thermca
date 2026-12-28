@@ -15,9 +15,9 @@ from numpy import sum as asum
 from numpy import ndarray
 
 
-def func_to_table(temp, func):
-    temp_arr = array(temp)
-    return temp_arr, func(temp_arr)
+def function_to_table(temperature, function):
+    temp_arr = array(temperature)
+    return temp_arr, function(temp_arr)
 
 
 class Solid:
@@ -29,17 +29,17 @@ class Solid:
     The properties can be given as a scalar or as a two-dimensional
     table. The table contains temperatures in the first row and
     corresponding property values in the second row. The temperatures
-    must be increasing. For performance, the temperature points of dens
-    and spec_heat should be the same.
+    must be increasing. For performance, the temperature points of density
+    and specific_heat should be the same.
     Property units are given in SI standard and temperatures in °C.
 
     Args:
-        condy: Thermal conductivity for isotropic material None
+        conductivity: Thermal conductivity for isotropic material None
             otherwise
-        orthotropic_condy: Thermal conductivity for orthotropic
+        orthotropic_conductivity: Thermal conductivity for orthotropic
             material in x, y and z direction None otherwise
-        spec_heat: Specific heat capacity
-        dens: Density
+        specific_heat: Specific heat capacity
+        density: Density
         limits: Temperatures that limit the valid range of the
             material properties. If set to None it is automatically
             determined from the temperature limits of the given
@@ -53,77 +53,77 @@ class Solid:
         >>>
         >>> # Create aluminium material with scalar properties:
         >>> al = Solid(
-        ...     condy=238,
-        ...     dens=2700,
-        ...     spec_heat=945,
+        ...     conductivity=238,
+        ...     density=2700,
+        ...     specific_heat=945,
         ...     name='Aluminium')
         >>>
         >>> # Create aluminium material with material properties as table:
         >>>
-        >>> from thermca import Solid, func_to_table
+        >>> from thermca import Solid, function_to_table
         >>>
         >>> al = Solid(
-        ...     condy=[[-100, 0, 100, 300, 700],  # Temperatures
+        ...     conductivity=[[-100, 0, 100, 300, 700],  # Temperatures
         ...            [241, 236, 240, 233, 92]], # Condy. values
-        ...     # The temperature points of dens and spec_heat should be
+        ...     # The temperature points of density and specific_heat should be
         ...     # the same for maximum performance
-        ...     dens=func_to_table(
+        ...     density=function_to_table(
         ...         [-196, -100, -0.,  100,  300,  500],
-        ...         lambda temp: 2714 - temp*0.185),
-        ...     spec_heat=[[-196, -100, -0.,  100,  300,  500],
+        ...         lambda temperature: 2714 - temperature*0.185),
+        ...     specific_heat=[[-196, -100, -0.,  100,  300,  500],
         ...                [336., 743., 880., 937., 1021., 1130.]],
         ...     name='Aluminium')
         >>>
         >>> # Create aluminium material with material properties given as
-        >>> # functions by using the helper function `func_to_table`:
+        >>> # functions by using the helper function `function_to_table`:
         >>>
-        >>> from thermca import Solid, func_to_table
+        >>> from thermca import Solid, function_to_table
         >>> from numpy import linspace
         >>>
         >>> al_alloy = Solid(
-        ...     condy=func_to_table(
-        ...         temp=linspace(0, 400, 11),
-        ...         func=lambda temp: 164.257 + 0.082*temp - 1.071e-4),
-        ...     dens=2700,
-        ...     spec_heat=func_to_table(
+        ...     conductivity=function_to_table(
+        ...         temperature=linspace(0, 400, 11),
+        ...         function=lambda temperature: 164.257 + 0.082*temperature - 1.071e-4),
+        ...     density=2700,
+        ...     specific_heat=function_to_table(
         ...         linspace(0, 400, 11),
-        ...         lambda temp: 1100.*(1. + .0005*(temp - 20.))),
+        ...         lambda temperature: 1100.*(1. + .0005*(temperature - 20.))),
         ...     name='Aluminium alloy')
     """
 
     def __init__(
         self,
         *,
-        dens: Union[Sequence, float],
-        spec_heat: Union[Sequence, float],
-        condy: None | Sequence | float = None,
-        orthotropic_condy: None | Sequence = None,
+        density: Union[Sequence, float],
+        specific_heat: Union[Sequence, float],
+        conductivity: None | Sequence | float = None,
+        orthotropic_conductivity: None | Sequence = None,
         limits: Sequence = None,
         name: str = None,
     ):
 
-        self._condy = condy
-        if condy is not None:
-            self._condy = self.to_2d_array(condy)
-        self._orthotropic_condy = orthotropic_condy
-        if orthotropic_condy is not None:
-            self._orthotropic_condy = asarray(orthotropic_condy)
+        self._condy = conductivity
+        if conductivity is not None:
+            self._condy = self.to_2d_array(conductivity)
+        self._orthotropic_condy = orthotropic_conductivity
+        if orthotropic_conductivity is not None:
+            self._orthotropic_condy = asarray(orthotropic_conductivity)
             if self._orthotropic_condy.shape != (3,):
                 raise TypeError(
                     "Sequence of 3 values for orthotropic conductivity in x, y and z "
                     "direction expected!"
                 )
-        non_none_count = sum(arg is not None for arg in (orthotropic_condy, condy))
+        non_none_count = sum(arg is not None for arg in (orthotropic_conductivity, conductivity))
         if non_none_count != 1:
             raise ValueError(
-                "Exactly one of 'condy' or 'orthotropic_condy' must be " "set!"
+                "Exactly one of 'conductivity' or 'orthotropic_conductivity' must be " "set!"
             )
-        self._dens = self.to_2d_array(dens)
-        self._spec_heat = self.to_2d_array(spec_heat)
+        self._dens = self.to_2d_array(density)
+        self._spec_heat = self.to_2d_array(specific_heat)
 
         if limits is None:
             self.limits = float('-inf'), float('inf')
-            if condy is not None:
+            if conductivity is not None:
                 self.set_limits(self._condy)
             self.set_limits(self._dens)
             self.set_limits(self._spec_heat)
@@ -135,21 +135,21 @@ class Solid:
         # Precalculate volumetric heat capacity for performance
         vol_capy_temp = self._temp_union(self._dens[0], self._spec_heat[0])
         self._vol_capy_temp = vol_capy_temp
-        dens = interp(vol_capy_temp, self._dens[0], self._dens[1])
-        spec_heat = interp(vol_capy_temp, self._spec_heat[0], self._spec_heat[1])
-        self._vol_capy = dens * spec_heat
+        density = interp(vol_capy_temp, self._dens[0], self._dens[1])
+        specific_heat = interp(vol_capy_temp, self._spec_heat[0], self._spec_heat[1])
+        self._vol_capy = density * specific_heat
 
-    def condy_interp(self, temp):
-        return interp(temp, self._condy[0], self._condy[1])
+    def interpolate_conductivity(self, temperature):
+        return interp(temperature, self._condy[0], self._condy[1])
 
-    def spec_heat_interp(self, temp):
-        return interp(temp, self._spec_heat[0], self._spec_heat[1])
+    def interpolate_specific_heat(self, temperature):
+        return interp(temperature, self._spec_heat[0], self._spec_heat[1])
 
-    def dens_interp(self, temp):
-        return interp(temp, self._dens[0], self._dens[1])
+    def interpolate_density(self, temperature):
+        return interp(temperature, self._dens[0], self._dens[1])
 
-    def vol_capy_interp(self, temp):
-        return interp(temp, self._vol_capy_temp, self._vol_capy)
+    def interpolate_volumetric_capacity(self, temperature):
+        return interp(temperature, self._vol_capy_temp, self._vol_capy)
 
     @staticmethod
     def to_2d_array(prop):
@@ -174,14 +174,14 @@ class Solid:
                 min(self.limits[1], prop[0, -1]),
             )
 
-    def check_limits(self, temp: ndarray):
+    def check_limits(self, temperature: ndarray):
         """Checks, if the temperatures are in the valid range for the
         material properties.
 
         Args:
-            temp: Temperatures to be checked for validity
+            temperature: Temperatures to be checked for validity
         """
-        if (amin(temp) < self.limits[0]) or amax(temp) > self.limits[1]:
+        if (amin(temperature) < self.limits[0]) or amax(temperature) > self.limits[1]:
             warnings.warn(
                 'Temperatures not valid for '
                 + self.__class__.__name__
@@ -204,11 +204,11 @@ class Solid:
             return union1d(temp0c, temp1c)
 
     @classmethod
-    def mix(cls, matls, shares, name=None):
+    def mix(cls, materials, shares, name=None):
         """Homogenised mix of multiple existing materials
 
         Args:
-            matls: Sequence of materials
+            materials: Sequence of materials
             shares: Sequence of volume fractions of the materials.
             name: name of the material mix.
 
@@ -218,20 +218,20 @@ class Solid:
             # aluminium alloy with a 'void' volume fraction:
 
             >>> al_foam = Solid.mix(
-            ...     matls=(solids.al_alloy, fluids.air),
+            ...     materials=(solids.al_alloy, fluids.air),
             ...     shares=(.8, .2),
             ...     name='aluminium_foam')
 
         """
         nshares = [float(s) / sum(shares) for s in shares]
-        condys = [m._condy for m in matls]
+        condys = [m._condy for m in materials]
         if any(condy is None for condy in condys):
             raise ValueError("Only materials with isotropic conductivity can be mixed!")
-        denss = [m._dens for m in matls]
-        spec_heats = [m._spec_heat for m in matls]
+        denss = [m._dens for m in materials]
+        spec_heats = [m._spec_heat for m in materials]
         # TODO: more elegant way to handle Fluids
         if issubclass(cls, Fluid):
-            viscs = [m._visc for m in matls]
+            viscs = [m._visc for m in materials]
 
         condy_temp = reduce(cls._temp_union, (c[0] for c in condys))
         dens_temp = reduce(cls._temp_union, (d[0] for d in denss))
@@ -261,7 +261,7 @@ class Solid:
             )
 
         if name is None:
-            names = [m.name for m in matls]
+            names = [m.name for m in materials]
             if None not in names:
                 names = [
                     l + ' {0:0.3g} %'.format(s * 100) for l, s in zip(names, nshares)
@@ -270,17 +270,17 @@ class Solid:
 
         if issubclass(cls, Fluid):
             return Fluid(
-                condy=[condy_temp, condy_mix],
-                dens=[dens_temp, dens_mix],
-                spec_heat=[spec_heat_temp, spec_heat_mix],
-                visc=[visc_temp, visc_mix],
+                conductivity=[condy_temp, condy_mix],
+                density=[dens_temp, dens_mix],
+                specific_heat=[spec_heat_temp, spec_heat_mix],
+                viscosity=[visc_temp, visc_mix],
                 name=name,
             )
         else:
             return Solid(
-                condy=[condy_temp, condy_mix],
-                dens=[dens_temp, dens_mix],
-                spec_heat=[spec_heat_temp, spec_heat_mix],
+                conductivity=[condy_temp, condy_mix],
+                density=[dens_temp, dens_mix],
+                specific_heat=[spec_heat_temp, spec_heat_mix],
                 name=name,
             )
 
@@ -299,10 +299,10 @@ class Solid:
                 line += repr(prop) + ','
             return line
         else:
-            temps = prop[0]
+            temperatures = prop[0]
             vals = prop[1]
         with printoptions(formatter={'float': lambda x: "{0:0.3g}".format(x)}):
-            alines = repr(array([temps, vals], dtype=float64)).splitlines()
+            alines = repr(array([temperatures, vals], dtype=float64)).splitlines()
         lines = []
         lines.append('    ' + prop_name_str + '=' + alines[0])
         for aline in alines[1:]:
@@ -310,7 +310,7 @@ class Solid:
         lines[-1] += ','
         return '\n'.join(lines)
 
-    _prop_names = ['condy', 'orthotropic_condy', 'dens', 'spec_heat']
+    _prop_names = ['conductivity', 'orthotropic_conductivity', 'density', 'specific_heat']
 
     def __repr__(self):
         lines = []
@@ -342,10 +342,10 @@ class Fluid(Solid):
     Property units are given in SI standard and temperatures in °C.
 
     Args:
-        condy: Thermal conductivity
-        spec_heat: Specific heat capacity
-        dens: Density
-        visc: kinematic viscosity
+        conductivity: Thermal conductivity
+        specific_heat: Specific heat capacity
+        density: Density
+        viscosity: kinematic viscosity
         limits: Temperatures that limit the valid range of the
             material properties. If set to None it is automatically
             determined from the temperature limits of the given
@@ -357,25 +357,25 @@ class Fluid(Solid):
     def __init__(
         self,
         *,
-        condy: Union[Sequence, float],  # 2d table, or scalar
-        dens: Union[Sequence, float],
-        spec_heat: Union[Sequence, float],
-        visc: Union[Sequence, float],
+        conductivity: Union[Sequence, float],  # 2d table, or scalar
+        density: Union[Sequence, float],
+        specific_heat: Union[Sequence, float],
+        viscosity: Union[Sequence, float],
         limits: Sequence = None,
         name: str = None,
     ):
         super().__init__(
-            condy=condy,  # 2d table, function or scalar
-            dens=dens,
-            spec_heat=spec_heat,
+            conductivity=conductivity,  # 2d table, function or scalar
+            density=density,
+            specific_heat=specific_heat,
             limits=limits,
             name=name,
         )
 
-        self._condy = self.to_2d_array(condy)
-        self._dens = self.to_2d_array(dens)
-        self._spec_heat = self.to_2d_array(spec_heat)
-        self._visc = self.to_2d_array(visc)
+        self._condy = self.to_2d_array(conductivity)
+        self._dens = self.to_2d_array(density)
+        self._spec_heat = self.to_2d_array(specific_heat)
+        self._visc = self.to_2d_array(viscosity)
 
         if limits is None:
             self.limits = float('-inf'), float('inf')
@@ -386,10 +386,10 @@ class Fluid(Solid):
         else:
             self.limits = limits
 
-    def visc_interp(self, temp):
-        return interp(temp, self._visc[0], self._visc[1])
+    def interpolate_viscosity(self, temperature):
+        return interp(temperature, self._visc[0], self._visc[1])
 
-    _prop_names = ['condy', 'dens', 'spec_heat', 'visc']
+    _prop_names = ['conductivity', 'density', 'specific_heat', 'viscosity']
 
 
 Material = Union[Solid, Fluid]

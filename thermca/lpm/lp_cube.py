@@ -292,12 +292,12 @@ class LPCube:
         lp_cube = cls(
             name=cube.name,
             width=cube.width,
-            hgt=cube.hgt,
+            hgt=cube.height,
             depth=cube.depth,
-            width_div=cube.width_div,
-            hgt_div=cube.hgt_div,
-            depth_div=cube.depth_div,
-            posn=array(cube.posn),
+            width_div=cube.width_divisions,
+            hgt_div=cube.height_divisions,
+            depth_div=cube.depth_divisions,
+            posn=array(cube.position),
         )
         face = CubeFaces(
             left=LPLeft('left', lp_cube),

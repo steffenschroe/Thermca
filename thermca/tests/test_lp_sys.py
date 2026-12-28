@@ -4,10 +4,10 @@ from math import tau
 from numpy import sum as asum, allclose, log
 from scipy.sparse import isspmatrix_csr
 
-from thermca.lpm.asm import Asm
+from thermca.lpm.asm import Assembly
 from thermca.lpm.cube import Cube
-from thermca.lpm.cyl import Cyl
-from thermca.lpm.asm import Surf, ForceConts
+from thermca.lpm.cyl import Cylinder
+from thermca.lpm.asm import Surface, ForcedContacts
 from thermca.lpm.lp_system import LPSystem
 from thermca.lib.lp_parts import block
 from thermca.materials import Solid
@@ -15,11 +15,11 @@ from thermca.static_bcs import TempBC, HeatBC, FilmBC, FluxBC
 
 
 def test_lp_body_heat_field_between_two_cells():
-    with Asm() as asm:
-        cube = Cube(width=2., hgt=1., depth=1., width_div=2)
-        left = Surf(name='left', faces=[cube.face.left])
-        right = Surf(name='right', faces=[cube.face.right])
-    lp = LPSystem(asm, 0., Solid(condy=1., dens=1., spec_heat=1.), False)
+    with Assembly() as asm:
+        cube = Cube(width=2., height=1., depth=1., width_divisions=2)
+        left = Surface(name='left', faces=[cube.face.left])
+        right = Surface(name='right', faces=[cube.face.right])
+    lp = LPSystem(asm, 0., Solid(conductivity=1., density=1., specific_heat=1.), False)
     result = lp.solve([TempBC(left, 0.), TempBC(right, 1.)])
 
     heat = result[lp]._heat_field()
@@ -31,40 +31,40 @@ def test_lp_body_heat_field_between_two_cells():
 def test_conductance_on_two_horizontal_assembled_blocks():
     """Test stationary solution on two horizontal assembled blocks
     with temperature boundary conditions on left and right surface"""
-    with Asm() as asm:
+    with Assembly() as asm:
         left_block = Cube(
             'left_block',
-            posn=(0.0, 0.0, 0.0),
+            position=(0.0, 0.0, 0.0),
             width=2.0,
-            width_div=3,
-            hgt=3.0,
-            hgt_div=2,
+            width_divisions=3,
+            height=3.0,
+            height_divisions=2,
             depth=4.0,
-            depth_div=3,
+            depth_divisions=3,
         )
         right_block = Cube(
             'right_block',
-            posn=(left_block.width, 0.0, 0.0),
+            position=(left_block.width, 0.0, 0.0),
             width=2.0,
-            width_div=3,
-            hgt=3.0,
-            hgt_div=2,
+            width_divisions=3,
+            height=3.0,
+            height_divisions=2,
             depth=4.0,
-            depth_div=3,
+            depth_divisions=3,
         )
-        left = Surf(name='left', faces=[left_block.face.left])
-        right = Surf(name='right', faces=[right_block.face.right])
+        left = Surface(name='left', faces=[left_block.face.left])
+        right = Surface(name='right', faces=[right_block.face.right])
 
-    test_matl = Solid(condy=1.5, dens=1.0, spec_heat=1.0)
+    test_matl = Solid(conductivity=1.5, density=1.0, specific_heat=1.0)
 
     part = LPSystem(asm, 0.0, test_matl, False)
     result = part.solve([TempBC(left, 0.0), TempBC(right, 1.0)])
     # Conductance: L = Q / ΔT, ΔT = 1.
     measured_part_cond_left_to_right = -result[left].heat()
     part_cond_left_to_right = (
-        left_block.hgt
+        left_block.height
         * left_block.depth
-        * test_matl.condy_interp(0.0)
+        * test_matl.interpolate_conductivity(0.0)
         / (left_block.width + right_block.width)
     )
     assert allclose(
@@ -75,31 +75,31 @@ def test_conductance_on_two_horizontal_assembled_blocks():
 def test_conductance_on_two_blocks_assembled_one_behind_the_other():
     """Test stationary solution on two blocks assembled one behind the other
     with temperature boundary conditions on back and front surface"""
-    with Asm() as asm:
+    with Assembly() as asm:
         back_block = Cube(
             'back_block',
-            posn=(0.0, 0.0, 0.0),
+            position=(0.0, 0.0, 0.0),
             width=2.0,
-            width_div=3,
-            hgt=3.0,
-            hgt_div=2,
+            width_divisions=3,
+            height=3.0,
+            height_divisions=2,
             depth=4.0,
-            depth_div=3,
+            depth_divisions=3,
         )
         front_block = Cube(
             'front_block',
-            posn=(0.0, 0.0, back_block.depth),
+            position=(0.0, 0.0, back_block.depth),
             width=2.0,
-            width_div=3,
-            hgt=3.0,
-            hgt_div=2,
+            width_divisions=3,
+            height=3.0,
+            height_divisions=2,
             depth=4.0,
-            depth_div=3,
+            depth_divisions=3,
         )
-        back = Surf(name='back', faces=[back_block.face.back])
-        front = Surf(name='front', faces=[front_block.face.front])
+        back = Surface(name='back', faces=[back_block.face.back])
+        front = Surface(name='front', faces=[front_block.face.front])
 
-    test_matl = Solid(condy=1.5, dens=1.0, spec_heat=1.0)
+    test_matl = Solid(conductivity=1.5, density=1.0, specific_heat=1.0)
 
     part = LPSystem(asm, 0.0, test_matl, False)
     result = part.solve([TempBC(back, 0.0), TempBC(front, 1.0)])
@@ -107,8 +107,8 @@ def test_conductance_on_two_blocks_assembled_one_behind_the_other():
     measured_part_cond_back_to_front = -result[back].heat()
     part_cond_back_to_front = (
         back_block.width
-        * back_block.hgt
-        * test_matl.condy_interp(0.0)
+        * back_block.height
+        * test_matl.interpolate_conductivity(0.0)
         / (back_block.depth + front_block.depth)
     )
     assert allclose(
@@ -119,31 +119,31 @@ def test_conductance_on_two_blocks_assembled_one_behind_the_other():
 def test_conductance_on_two_blocks_assembled_on_top_of_each_other():
     """Test stationary solution on two blocks assembled on top of each other
     with temperature boundary conditions on bottom and top surface"""
-    with Asm() as asm:
+    with Assembly() as asm:
         btm_block = Cube(
             'btm_block',
-            posn=(0.0, 0.0, 0.0),
+            position=(0.0, 0.0, 0.0),
             width=2.0,
-            width_div=3,
-            hgt=3.0,
-            hgt_div=2,
+            width_divisions=3,
+            height=3.0,
+            height_divisions=2,
             depth=4.0,
-            depth_div=3,
+            depth_divisions=3,
         )
         top_block = Cube(
             'top_block',
-            posn=(0.0, btm_block.hgt, 0.0),
+            position=(0.0, btm_block.height, 0.0),
             width=2.0,
-            width_div=3,
-            hgt=3.0,
-            hgt_div=2,
+            width_divisions=3,
+            height=3.0,
+            height_divisions=2,
             depth=4.0,
-            depth_div=3,
+            depth_divisions=3,
         )
-        btm = Surf(name='btm', faces=[btm_block.face.btm])
-        top = Surf(name='top', faces=[top_block.face.top])
+        btm = Surface(name='bottom', faces=[btm_block.face.bottom])
+        top = Surface(name='top', faces=[top_block.face.top])
 
-    test_matl = Solid(condy=1.5, dens=1.0, spec_heat=1.0)
+    test_matl = Solid(conductivity=1.5, density=1.0, specific_heat=1.0)
 
     part = LPSystem(asm, 0.0, test_matl, False)
     result = part.solve([TempBC(btm, 0.0), TempBC(top, 1.0)])
@@ -152,8 +152,8 @@ def test_conductance_on_two_blocks_assembled_on_top_of_each_other():
     part_cond_btm_to_top = (
         btm_block.width
         * btm_block.depth
-        * test_matl.condy_interp(0.0)
-        / (btm_block.hgt + top_block.hgt)
+        * test_matl.interpolate_conductivity(0.0)
+        / (btm_block.height + top_block.height)
     )
     assert allclose(
         [part_cond_btm_to_top], [measured_part_cond_btm_to_top], rtol=0, atol=1e-6
@@ -163,29 +163,29 @@ def test_conductance_on_two_blocks_assembled_on_top_of_each_other():
 def test_conductance_on_two_horizontal_assembled_cylinders():
     """Test stationary solution on two horizontal assembled cylinders
     with temperature boundary conditions on left and right surface"""
-    with Asm() as asm:
-        left_cyl = Cyl(
+    with Assembly() as asm:
+        left_cyl = Cylinder(
             'left_cyl',
-            posn=(0.0, 0.0, 0.0),
-            lgth=2.0,
-            lgth_div=3,
-            inner_rad=0.5,
-            outer_rad=1.0,
-            rad_div=2,
+            position=(0.0, 0.0, 0.0),
+            length=2.0,
+            length_divisions=3,
+            inner_radius=0.5,
+            outer_radius=1.0,
+            radial_divisions=2,
         )
-        right_cyl = Cyl(
+        right_cyl = Cylinder(
             'right_cyl',
-            posn=(left_cyl.lgth, 0.0, 0.0),
-            lgth=2.0,
-            lgth_div=3,
-            inner_rad=0.5,
-            outer_rad=1.0,
-            rad_div=2,
+            position=(left_cyl.length, 0.0, 0.0),
+            length=2.0,
+            length_divisions=3,
+            inner_radius=0.5,
+            outer_radius=1.0,
+            radial_divisions=2,
         )
-        left = Surf(name='left', faces=[left_cyl.face.base])
-        right = Surf(name='right', faces=[right_cyl.face.end])
+        left = Surface(name='left', faces=[left_cyl.face.base])
+        right = Surface(name='right', faces=[right_cyl.face.end])
 
-    test_matl = Solid(condy=1.5, dens=1.0, spec_heat=1.0)
+    test_matl = Solid(conductivity=1.5, density=1.0, specific_heat=1.0)
 
     part = LPSystem(asm, 0.0, test_matl, False)
     result = part.solve([TempBC(left, 0.0), TempBC(right, 1.0)])
@@ -194,9 +194,9 @@ def test_conductance_on_two_horizontal_assembled_cylinders():
     part_cond_left_to_right = (
         tau
         / 2.0
-        * (left_cyl.outer_rad**2.0 - left_cyl.inner_rad**2)
-        * test_matl.condy_interp(0.0)
-        / (left_cyl.lgth + right_cyl.lgth)
+        * (left_cyl.outer_radius**2.0 - left_cyl.inner_radius**2)
+        * test_matl.interpolate_conductivity(0.0)
+        / (left_cyl.length + right_cyl.length)
     )
     # print(part_cond_left_to_right, measured_part_cond_left_to_right)
     assert allclose(
@@ -207,39 +207,39 @@ def test_conductance_on_two_horizontal_assembled_cylinders():
 def test_conductance_on_two_coaxial_assembled_cylinders():
     """Test stationary solution on two coaxial assembled cylinders
     with temperature boundary conditions on inner and outer surface"""
-    with Asm() as asm:
-        inner_cyl = Cyl(
+    with Assembly() as asm:
+        inner_cyl = Cylinder(
             'inner_cyl',
-            posn=(0.0, 0.0, 0.0),
-            lgth=2.0,
-            lgth_div=3,
-            inner_rad=0.5,
-            outer_rad=1.0,
-            rad_div=2,
+            position=(0.0, 0.0, 0.0),
+            length=2.0,
+            length_divisions=3,
+            inner_radius=0.5,
+            outer_radius=1.0,
+            radial_divisions=2,
         )
-        outer_cyl = Cyl(
+        outer_cyl = Cylinder(
             'outer_cyl',
-            posn=(0.0, 0.0, 0.0),
-            lgth=2.0,
-            lgth_div=3,
-            inner_rad=1.0,
-            outer_rad=1.5,
-            rad_div=2,
+            position=(0.0, 0.0, 0.0),
+            length=2.0,
+            length_divisions=3,
+            inner_radius=1.0,
+            outer_radius=1.5,
+            radial_divisions=2,
         )
-        inner = Surf(name='inner', faces=[inner_cyl.face.inner])
-        outer = Surf(name='outer', faces=[outer_cyl.face.outer])
+        inner = Surface(name='inner', faces=[inner_cyl.face.inner])
+        outer = Surface(name='outer', faces=[outer_cyl.face.outer])
 
-    test_matl = Solid(condy=1.5, dens=1.0, spec_heat=1.0)
+    test_matl = Solid(conductivity=1.5, density=1.0, specific_heat=1.0)
 
     part = LPSystem(asm, 0.0, test_matl, False)
     result = part.solve([TempBC(inner, 0.0), TempBC(outer, 1.0)])
     # Conductance: L = Q / ΔT, ΔT = 1.
     measured_part_cond_inner_to_outer = -result[inner].heat()
     part_cond_inner_to_outer = (
-        test_matl.condy_interp(0.0)
+        test_matl.interpolate_conductivity(0.0)
         * tau
-        * inner_cyl.lgth
-        / log(outer_cyl.outer_rad / inner_cyl.inner_rad)
+        * inner_cyl.length
+        / log(outer_cyl.outer_radius / inner_cyl.inner_radius)
     )
     # print(part_cond_left_to_right, measured_part_cond_left_to_right)
     assert allclose(
@@ -262,23 +262,23 @@ def test_asymmetrical_heat_flow_on_two_blocks():
     based on a high resolution model.
     """
     spatial_div = 8
-    test_matl = Solid(condy=1.0, dens=1.0, spec_heat=1.0)
-    with Asm() as asm:
+    test_matl = Solid(conductivity=1.0, density=1.0, specific_heat=1.0)
+    with Assembly() as asm:
         lower = Cube(
             width=1.0,
-            hgt=0.5,
-            width_div=spatial_div,
-            hgt_div=spatial_div // 2,
+            height=0.5,
+            width_divisions=spatial_div,
+            height_divisions=spatial_div // 2,
         )
         upper = Cube(
-            posn=(0, 0.5, 0.0),
+            position=(0, 0.5, 0.0),
             width=1.0,
-            hgt=0.5,
-            width_div=spatial_div,
-            hgt_div=(spatial_div // 2),
+            height=0.5,
+            width_divisions=spatial_div,
+            height_divisions=(spatial_div // 2),
         )
-        left = Surf(name='left', faces=[lower.face.left, upper.face.left])
-        right = Surf(name='right', faces=[lower.face.right])
+        left = Surface(name='left', faces=[lower.face.left, upper.face.left])
+        right = Surface(name='right', faces=[lower.face.right])
     part = LPSystem(asm, 0.0, test_matl, False)
     result = part.solve([TempBC(left, 0.0), TempBC(right, 1.0)])
     # Conductance: L = Q / ΔT, ΔT = 1.
@@ -310,25 +310,25 @@ def test_asymmetrical_heat_flow_on_two_cylinders():
     surface, inner surface from .5 to end length
     """
     spatial_div = 16
-    test_matl = Solid(condy=1.0, dens=1.0, spec_heat=1.0)
+    test_matl = Solid(conductivity=1.0, density=1.0, specific_heat=1.0)
 
-    with Asm() as asm:
-        inner = Cyl(
-            lgth=1.0,
-            inner_rad=0.5,
-            outer_rad=0.75,
-            rad_div=spatial_div // 2,
-            lgth_div=spatial_div,
+    with Assembly() as asm:
+        inner = Cylinder(
+            length=1.0,
+            inner_radius=0.5,
+            outer_radius=0.75,
+            radial_divisions=spatial_div // 2,
+            length_divisions=spatial_div,
         )
-        outer = Cyl(
-            lgth=1.0,
-            inner_rad=0.75,
-            outer_rad=1.0,
-            rad_div=spatial_div // 2,
-            lgth_div=spatial_div,
+        outer = Cylinder(
+            length=1.0,
+            inner_radius=0.75,
+            outer_radius=1.0,
+            radial_divisions=spatial_div // 2,
+            length_divisions=spatial_div,
         )
-        base = Surf(name='base', faces=[inner.face.base, outer.face.base])
-        end = Surf(name='end', faces=[inner.face.end])
+        base = Surface(name='base', faces=[inner.face.base, outer.face.base])
+        end = Surface(name='end', faces=[inner.face.end])
     part = LPSystem(asm, 0.0, test_matl, False)
     result = part.solve([TempBC(base, 0.0), TempBC(end, 1.0)])
     # result.plot(dpi=250, hide=()).show()
@@ -342,24 +342,24 @@ def test_asymmetrical_heat_flow_on_two_cylinders():
         'The simulated conductance is not close enough to the ' 'expected result!'
     )
 
-    with Asm() as asm:
-        left = Cyl(
-            lgth=0.5,
-            inner_rad=0.5,
-            outer_rad=1.0,
-            rad_div=spatial_div,
-            lgth_div=spatial_div // 2,
+    with Assembly() as asm:
+        left = Cylinder(
+            length=0.5,
+            inner_radius=0.5,
+            outer_radius=1.0,
+            radial_divisions=spatial_div,
+            length_divisions=spatial_div // 2,
         )
-        right = Cyl(
-            posn=(0.5, 0.0, 0.0),
-            lgth=0.5,
-            inner_rad=0.5,
-            outer_rad=1.0,
-            rad_div=spatial_div,
-            lgth_div=spatial_div // 2,
+        right = Cylinder(
+            position=(0.5, 0.0, 0.0),
+            length=0.5,
+            inner_radius=0.5,
+            outer_radius=1.0,
+            radial_divisions=spatial_div,
+            length_divisions=spatial_div // 2,
         )
-        outer = Surf(name='outer', faces=[left.face.outer, right.face.outer])
-        half_inner = Surf(name='half_inner', faces=[right.face.inner])
+        outer = Surface(name='outer', faces=[left.face.outer, right.face.outer])
+        half_inner = Surface(name='half_inner', faces=[right.face.inner])
     part = LPSystem(asm, 0.0, test_matl, False)
     result = part.solve([TempBC(outer, 0.0), TempBC(half_inner, 1.0)])
     # result.plot(dpi=250, hide=()).show()
@@ -378,40 +378,40 @@ def test_conductance_on_two_horizontal_assembled_blocks_with_heat_bc():
     """Test stationary solution on two horizontal assembled blocks
     with heat and temperature boundary conditions on left and right surface"""
 
-    with Asm() as asm:
+    with Assembly() as asm:
         left_block = Cube(
             'left_block',
-            posn=(0.0, 0.0, 0.0),
+            position=(0.0, 0.0, 0.0),
             width=2.0,
-            width_div=150,
-            hgt=3.0,
-            hgt_div=2,
+            width_divisions=150,
+            height=3.0,
+            height_divisions=2,
             depth=4.0,
-            depth_div=3,
+            depth_divisions=3,
         )
         right_block = Cube(
             'right_block',
-            posn=(left_block.width, 0.0, 0.0),
+            position=(left_block.width, 0.0, 0.0),
             width=2.0,
-            width_div=150,
-            hgt=3.0,
-            hgt_div=2,
+            width_divisions=150,
+            height=3.0,
+            height_divisions=2,
             depth=4.0,
-            depth_div=3,
+            depth_divisions=3,
         )
-        left = Surf(name='left', faces=[left_block.face.left])
-        right = Surf(name='right', faces=[right_block.face.right])
+        left = Surface(name='left', faces=[left_block.face.left])
+        right = Surface(name='right', faces=[right_block.face.right])
 
-    test_matl = Solid(condy=1.5, dens=1.0, spec_heat=1.0)
+    test_matl = Solid(conductivity=1.5, density=1.0, specific_heat=1.0)
 
     part = LPSystem(asm, 0.0, test_matl, False)
     result = part.solve([HeatBC(left, 1.0), TempBC(right, 0.0)])
-    # Mean temp. from margin nodes for conductance: Q = ΔT * L -> L = Q / ΔT
+    # Mean temperature. from margin nodes for conductance: Q = ΔT * L -> L = Q / ΔT
     measured_part_cond_left_to_right = 1.0 / result[left].temp()
     part_cond_left_to_right = (
-        left_block.hgt
+        left_block.height
         * left_block.depth
-        * test_matl.condy_interp(0.0)
+        * test_matl.interpolate_conductivity(0.0)
         / (left_block.width + right_block.width)
     )
     # print(part_cond_left_to_right, measured_part_cond_left_to_right)
@@ -431,31 +431,31 @@ def test_steel_plate_with_film_and_heat_bcs():
     10 W/(m²K) to environment at 20 °C.
     """
 
-    with Asm() as asm:
+    with Assembly() as asm:
         btm_block = Cube(
             'btm_block',
-            posn=(0.0, 0.0, 0.0),
+            position=(0.0, 0.0, 0.0),
             width=0.5,
-            width_div=40,
-            hgt=0.5,
-            hgt_div=40,
+            width_divisions=40,
+            height=0.5,
+            height_divisions=40,
             depth=0.05,
-            depth_div=4,
+            depth_divisions=4,
         )
         top_block = Cube(
             'top_block',
-            posn=(0.0, btm_block.hgt, 0.0),
+            position=(0.0, btm_block.height, 0.0),
             width=0.5,
-            width_div=40,
-            hgt=0.5,
-            hgt_div=40,
+            width_divisions=40,
+            height=0.5,
+            height_divisions=40,
             depth=0.05,
-            depth_div=4,
+            depth_divisions=4,
         )
-        btm = Surf(name='btm', faces=[btm_block.face.btm])
+        btm = Surface(name='bottom', faces=[btm_block.face.bottom])
         bb = btm_block.face
         bt = top_block.face
-        air = Surf(
+        air = Surface(
             name='air',
             faces=[
                 bb.left,
@@ -471,9 +471,9 @@ def test_steel_plate_with_film_and_heat_bcs():
         )
 
     steel = Solid(
-        dens=8000.0,
-        spec_heat=500.0,
-        condy=50.0,
+        density=8000.0,
+        specific_heat=500.0,
+        conductivity=50.0,
     )
 
     cuboid = LPSystem(asm, 20.0, steel, False)
@@ -491,30 +491,30 @@ def test_conductance_compression_on_surfaces_over_edges():
     nodes have two conductances from the margin node to the virtual
     surface node. This is handled as a special case for film and
     temperature boundary conditions."""
-    with Asm() as asm:
+    with Assembly() as asm:
         block = Cube(
             'block',
-            posn=(0.0, 0.0, 0.0),
+            position=(0.0, 0.0, 0.0),
             width=3.0,
-            width_div=1,
-            hgt=2.0,
-            hgt_div=1,
+            width_divisions=1,
+            height=2.0,
+            height_divisions=1,
             depth=1.0,
-            depth_div=2,
+            depth_divisions=2,
         )
-        left = Surf(name='left', faces=[block.face.left, block.face.top])
-        right = Surf(name='right', faces=[block.face.right, block.face.btm])
+        left = Surface(name='left', faces=[block.face.left, block.face.top])
+        right = Surface(name='right', faces=[block.face.right, block.face.bottom])
 
-    test_matl = Solid(condy=1.0, dens=1.0, spec_heat=1.0)
+    test_matl = Solid(conductivity=1.0, density=1.0, specific_heat=1.0)
 
     part = LPSystem(asm, 0.0, test_matl, False)
 
     # Heat from margin nodes to surface: Q = ΔT * L
-    cond_left_left = block.depth * block.hgt / (block.width / 2.0)  # 1.33
-    cond_left_up = block.width * block.depth / (block.hgt / 2.0)  # 3
+    cond_left_left = block.depth * block.height / (block.width / 2.0)  # 1.33
+    cond_left_up = block.width * block.depth / (block.height / 2.0)  # 3
     cond_left_surf = cond_left_left + cond_left_up  # 4.33
     cond_right_right = 1.0 / (
-        1.0 / cond_left_left + 1.0 / (block.depth * block.hgt * 1.0)
+        1.0 / cond_left_left + 1.0 / (block.depth * block.height * 1.0)
     )  # .8
     cond_right_down = 1.0 / (
         1.0 / cond_left_up + 1.0 / (block.width * block.depth * 1.0)
@@ -555,27 +555,27 @@ def test_stationary_solution_with_orthotropic_material():
     condy_x, condy_y, condy_z = width / area_x, hgt / area_y, depth / area_z
 
     matl = Solid(
-        orthotropic_condy=[condy_x, condy_y, condy_z],
-        spec_heat=0.0,
-        dens=0.0,
+        orthotropic_conductivity=[condy_x, condy_y, condy_z],
+        specific_heat=0.0,
+        density=0.0,
     )
-    with Asm() as asm:
+    with Assembly() as asm:
         cube = Cube(
             'block',
-            posn=(0.0, 0.0, 0.0),
+            position=(0.0, 0.0, 0.0),
             width=width,
-            width_div=2,
-            hgt=hgt,
-            hgt_div=2,
+            width_divisions=2,
+            height=hgt,
+            height_divisions=2,
             depth=depth,
-            depth_div=2,
+            depth_divisions=2,
         )
-        left = Surf(name='left', faces=[cube.face.left])
-        right = Surf(name='right', faces=[cube.face.right])
-        btm = Surf(name='btm', faces=[cube.face.btm])
-        top = Surf(name='top', faces=[cube.face.top])
-        back = Surf(name='back', faces=[cube.face.back])
-        front = Surf(name='front', faces=[cube.face.front])
+        left = Surface(name='left', faces=[cube.face.left])
+        right = Surface(name='right', faces=[cube.face.right])
+        btm = Surface(name='bottom', faces=[cube.face.bottom])
+        top = Surface(name='top', faces=[cube.face.top])
+        back = Surface(name='back', faces=[cube.face.back])
+        front = Surface(name='front', faces=[cube.face.front])
 
     cuboid = LPSystem(asm, 0.0, matl, False)
 

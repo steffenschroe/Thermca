@@ -9,7 +9,7 @@ def test_comparison():
     with Model() as model:
         node = Node(1., name='mass')
         HeatSource(node, 2.)
-    result = model.validate().sim((0., 2.), output_interval=1., progress_bar=False)
+    result = model.validate().simulate((0., 2.), output_interval=1., progress_bar=False)
     data = pd.DataFrame(dict(T=[1., np.nan, 2.], P=[2., 2., 3.]), index=[0., .5, 2.])
     comparison = result.compare(data, temperature={'T': 'mass'}, heat_source={'P': node})
     row = comparison.metrics().loc['T']

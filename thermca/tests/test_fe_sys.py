@@ -7,9 +7,9 @@ from thermca.fem.fe_system import FESystem
 from thermca.static_bcs import HeatBC, FilmBC, TempBC
 
 steel = Solid(
-    dens=8000.0,
-    spec_heat=500.0,
-    condy=50.0,
+    density=8000.0,
+    specific_heat=500.0,
+    conductivity=50.0,
 )
 
 
@@ -47,9 +47,9 @@ def test_stationary_solution_with_heat_and_temp_bcs():
     lgth, hgt, depth = 1.0, 0.5, 0.25
     cuboid_mesh = Mesh.read("cuboid.med")
     matl = Solid(
-        condy=2.0,
-        spec_heat=1.0,
-        dens=2.0,
+        conductivity=2.0,
+        specific_heat=1.0,
+        density=2.0,
     )
     cuboid = FESystem(
         body_mesh=cuboid_mesh.extract_type('tetra'),
@@ -64,8 +64,8 @@ def test_stationary_solution_with_heat_and_temp_bcs():
     # print(mean_surf_temps)
     left_temp = mean_surf_temps[cuboid.surf_names.index('left')]
     cond = 1.0 / left_temp  # conductance
-    cond_left_to_right_ref = matl.condy_interp(0.0) * hgt * depth / lgth
-    # print([cond_left_to_right_ref], [cond])
+    cond_left_to_right_ref = matl.interpolate_conductivity(0.0) * hgt * depth / lgth
+    # print([cond_left_to_right_ref], [conductance])
     assert allclose([cond_left_to_right_ref], [cond], rtol=0, atol=0.01)
 
 
@@ -89,9 +89,9 @@ def test_stationary_solution_of_asymmetrical_heat_flow_in_hollow_cylinder():
     # cyl_mesh.write('cylinder_coarse.med')
     # cyl_mesh.plot(dpi=250).show()
     test_matl = Solid(
-        condy=1.0,
-        dens=1.0,
-        spec_heat=1.0,
+        conductivity=1.0,
+        density=1.0,
+        specific_heat=1.0,
     )
     cyl = FESystem(
         body_mesh=cyl_mesh.extract_type('tetra'),
@@ -150,9 +150,9 @@ def test_stationary_solution_with_orthotropic_material():
 
     cuboid_mesh = Mesh.read("cuboid.med")
     matl = Solid(
-        orthotropic_condy=[condy_x, condy_y, condy_z],
-        spec_heat=0.0,
-        dens=0.0,
+        orthotropic_conductivity=[condy_x, condy_y, condy_z],
+        specific_heat=0.0,
+        density=0.0,
     )
     cuboid = FESystem(
         body_mesh=cuboid_mesh.extract_type('tetra'),

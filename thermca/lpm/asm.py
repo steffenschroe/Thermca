@@ -8,7 +8,7 @@ from functools import wraps
 
 if TYPE_CHECKING:
     from thermca.lpm.cube import Cube
-    from thermca.lpm.cyl import Cyl
+    from thermca.lpm.cyl import Cylinder
 
 from thermca.baseelements import check_name
 from thermca.plot.asm import asm_elem as plot_asm
@@ -18,13 +18,13 @@ class AssemblyElement:
     """Base for body geometry elements."""
 
     def __init__(self):
-        Asm._append(self)
+        Assembly._append(self)
 
 
 @dataclass
 class BodyFace:
     name: str
-    body: Union[Cube, Cyl]
+    body: Union[Cube, Cylinder]
 
 
 @dataclass
@@ -35,29 +35,29 @@ class Body(AssemblyElement):
 
     Args:
         name: Name used to assign the material in LPPart.
-        elems: Cube and Cyl elements in the assembly.
+        elements: Cube and Cylinder elements in the assembly.
     """
 
     name: str
-    elems: tuple[Cube | Cyl, ...] | list[Cube | Cyl]
+    elements: tuple[Cube | Cylinder, ...] | list[Cube | Cylinder]
 
     def __post_init__(self):
         from thermca.lpm.cube import Cube
-        from thermca.lpm.cyl import Cyl
+        from thermca.lpm.cyl import Cylinder
 
         check_name(self.name)
         if not self.name:
             raise ValueError("A Body must have a name.")
-        self.elems = tuple(self.elems)
-        if not self.elems or not all(
-            isinstance(elem, (Cube, Cyl)) for elem in self.elems
+        self.elements = tuple(self.elements)
+        if not self.elements or not all(
+            isinstance(elem, (Cube, Cylinder)) for elem in self.elements
         ):
-            raise ValueError("A Body must contain one or more Cube or Cyl elements.")
+            raise ValueError("A Body must contain one or more Cube or Cylinder elements.")
         super().__init__()
 
 
 @dataclass
-class Surf(AssemblyElement):
+class Surface(AssemblyElement):
     """Coupling surface
 
     Group of body surfaces used as a coupling interface for body
@@ -80,7 +80,7 @@ class Surf(AssemblyElement):
 
 
 @dataclass
-class ForceConts(AssemblyElement):
+class ForcedContacts(AssemblyElement):
     """Collection of enforced body face contacts
 
     Allows the fusion of bodies whose surfaces are not in contact.
@@ -97,23 +97,23 @@ class ForceConts(AssemblyElement):
         AssemblyElement.__init__(self)
 
 
-class Asm:
+class Assembly:
     """Assembly of cuboid and cylinder elements
 
     The 'Assembly' is used to build part geometries by adding and
     parameterizing elements. Available elements are:
 
     +---------------------+------------------+
-    | Bodies for basic    | 'Cube' and 'Cyl' |
+    | Bodies for basic    | 'Cube' and 'Cylinder' |
     | solid geometries    |                  |
     |                     |                  |
     | Body Groups for     | 'Body'           |
     | material assignment |                  |
     |                     |                  |
-    | Surfaces to define  | 'Surf'           |
+    | Surfaces to define  | 'Surface'           |
     | coupling interfaces |                  |
     |                     |                  |
-    | Glue for bodies not | 'ForceConts'     |
+    | Glue for bodies not | 'ForcedContacts'     |
     | in contact          |                  |
     +---------------------+------------------+
 
@@ -133,53 +133,53 @@ class Asm:
     conductance according to geometric overlap between sub-faces.
 
     If two bodies are supposed to be thermally coupled,
-    but not touching each other: merge them with 'ForceConts'.
+    but not touching each other: merge them with 'ForcedContacts'.
 
 
     Example:
         >>> from thermca import *
-        >>> with Asm() as hammer:
-        ...     handle = Cyl(
-        ...         lgth=.3,
-        ...         lgth_div=4,
-        ...         outer_rad=.01,
+        >>> with Assembly() as hammer:
+        ...     handle = Cylinder(
+        ...         length=.3,
+        ...         length_divisions=4,
+        ...         outer_radius=.01,
         ...     )
         ...     head = Cube(
-        ...         posn=(.3, -.03, -.0125),
+        ...         position=(.3, -.03, -.0125),
         ...         width=.025,
-        ...         hgt=.06,
+        ...         height=.06,
         ...         depth=.025,
         ...     )
         ...     Body('handle', [handle])
         ...     Body('head', [head])
-        ...     Surf('handle', [handle.face.base, handle.face.outer])
-        ...     Surf('head', head.face)  # All cube faces
+        ...     Surface('handle', [handle.face.base, handle.face.outer])
+        ...     Surface('head', head.face)  # All cube faces
     """
 
     reference_stack = deque()  # Body assemblies instances during model creation
 
     def __init__(self, name: str = None):
         from thermca.lpm.cube import Cube
-        from thermca.lpm.cyl import Cyl
+        from thermca.lpm.cyl import Cylinder
 
         self.name = name
         self._elems = {
             Cube: [],
-            Cyl: [],
+            Cylinder: [],
             Body: [],
-            Surf: [],
-            ForceConts: [],
+            Surface: [],
+            ForcedContacts: [],
         }
 
     @staticmethod
     def _append(elem):
         """Adds an element to the body assembly"""
-        if not Asm.reference_stack:
+        if not Assembly.reference_stack:
             raise RuntimeError(
                 f"{type(elem)} '{elem.name}' should be used in a 'with' "
                 f"code block using a 'BodyASM' instance as the context."
             )
-        current_asm = Asm.reference_stack[-1]
+        current_asm = Assembly.reference_stack[-1]
         for cls in elem.__class__.__mro__:
             if cls in current_asm._elems:
                 current_asm._elems[cls].append(elem)
@@ -190,14 +190,14 @@ class Asm:
             )
 
     def __enter__(self):
-        if Asm.reference_stack:
+        if Assembly.reference_stack:
             raise RuntimeError("Nested assembly contexts are not supported.")
         self._elems.setdefault(Body, [])
-        Asm.reference_stack.append(self)
+        Assembly.reference_stack.append(self)
         return self
 
     def __exit__(self, _0, _1, _2):
-        if Asm.reference_stack.pop() is not self:
+        if Assembly.reference_stack.pop() is not self:
             raise RuntimeError(
                 "Got the wrong model context during exit of the " "with code block."
             )

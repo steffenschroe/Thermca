@@ -13,119 +13,119 @@ from numpy import ndarray  # for type hints
 
 from thermca._utils.func_tools import curry
 from thermca.materials import Fluid
-from thermca.lib.free_conv import _bound_layer_props
+from thermca.lib.free_convection import _bound_layer_props
 
 
 @curry
 def pipe(
-        surf_temp: ndarray,
-        fluid_temp: ndarray,
+        surface_temperature: ndarray,
+        fluid_temperature: ndarray,
         fluid: Fluid,
-        vel=.5,
-        lgth=.5,
-        hydr_rad=.1,
+        velocity=.5,
+        length=.5,
+        hydraulic_radius=.1,
         factor=1.,
 ) -> ndarray:
     """Forced convection in pipes [Buc78]_
 
     Args:
-        surf_temp: Surface temperature
-        fluid_temp: Bulk fluid temperature
+        surface_temperature: Surface temperature
+        fluid_temperature: Bulk fluid temperature
         fluid: Fluid
-        vel: Fluid velocity
-        lgth: Pipe length as characteristic length
-        hydr_rad: Hydraulic radius
+        velocity: Fluid velocity
+        length: Pipe length as characteristic length
+        hydraulic_radius: Hydraulic radius
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    hydr_diam = 4. * hydr_rad
-    condy, vol_capy, visc = _bound_layer_props(surf_temp, fluid_temp, fluid)
+    hydr_diam = 4. * hydraulic_radius
+    condy, vol_capy, visc = _bound_layer_props(surface_temperature, fluid_temperature, fluid)
     prandtl = visc*vol_capy/condy
-    reynolds = vel*hydr_diam/visc
+    reynolds = velocity*hydr_diam/visc
     h = where(reynolds <= 2300,
               # laminar flow
-              1.86*(hydr_diam/lgth*reynolds*prandtl)**.33*condy/hydr_diam
-              *(visc*fluid.dens_interp((surf_temp + fluid_temp)/2.)
-                 /(fluid.visc_interp(surf_temp)*fluid.dens_interp(surf_temp))
+              1.86*(hydr_diam/length*reynolds*prandtl)**.33*condy/hydr_diam
+              *(visc*fluid.interpolate_density((surface_temperature + fluid_temperature)/2.)
+                 /(fluid.interpolate_viscosity(surface_temperature)*fluid.interpolate_density(surface_temperature))
                  )**.14,
               # turbulent flow
               .0235*reynolds**.8*prandtl**.48*condy/hydr_diam)
     return h*factor
-    # nusselt = alpha * surf_height / condy
+    # nusselt = alpha * surf_height / conductivity
 
 
 @curry
-def rot_cyl_in_air(
-        surf_temp: ndarray = None,
-        air_temp: ndarray = None,
+def rotating_cylinder_in_air(
+        surface_temperature: ndarray = None,
+        air_temperature: ndarray = None,
         fluid: Fluid = None,  # for convenient use
-        rot_freq=1.,
-        rad=1.,
+        rotation_frequency=1.,
+        radius=1.,
         factor=1.,
 ) -> float:
     """Forced convection of a rotating cylindrical surface in air
     [Jun10]_
 
     Args:
-        surf_temp: Not used
-        air_temp: Not used
+        surface_temperature: Not used
+        air_temperature: Not used
         fluid: Not used
-        rot_freq: Rotation frequency
-        rad: Cylinder radius
+        rotation_frequency: Rotation frequency
+        radius: Cylinder radius
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    return 3.75*rot_freq**.7*rad**.4*factor
+    return 3.75*rotation_frequency**.7*radius**.4*factor
 
 
 @curry
-def rot_disc_in_air(
-        surf_temp: ndarray = None,
-        air_temp: ndarray = None,
+def rotating_disc_in_air(
+        surface_temperature: ndarray = None,
+        air_temperature: ndarray = None,
         fluid: Fluid = None,  # for convenient use
-        rot_freq=1.,
-        rad=1.,
+        rotation_frequency=1.,
+        radius=1.,
         factor=1.,
 
 ) -> float:
     """Forced convection of a rotating disc surface in air [Jun10]_
 
     Args:
-        surf_temp: Not used
-        air_temp: Not used
+        surface_temperature: Not used
+        air_temperature: Not used
         fluid: Not used
-        rot_freq: Rotation frequency
-        rad: Outer radius
+        rotation_frequency: Rotation frequency
+        radius: Outer radius
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    return 2.73*rot_freq**.8*rad**.6*factor
+    return 2.73*rotation_frequency**.8*radius**.6*factor
 
 
 @curry
-def rot_cone_in_air(
-        surf_temp: ndarray = None,
-        air_temp: ndarray = None,
+def rotating_cone_in_air(
+        surface_temperature: ndarray = None,
+        air_temperature: ndarray = None,
         fluid: Fluid = None,  # for convenient use
-        rot_freq=1.,
-        rad=1.,
+        rotation_frequency=1.,
+        radius=1.,
         cone_angle=0,
         factor=1.,
 ) -> float:
     """Forced convection of a rotating cone surface in air [Jun10]_
 
     Args:
-        surf_temp: Not used
-        air_temp: Not used
+        surface_temperature: Not used
+        air_temperature: Not used
         fluid: Not used
-        rot_freq: Rotation frequency
-        rad: Outer radius
+        rotation_frequency: Rotation frequency
+        radius: Outer radius
         cone_angle: Angle from axle to cone surface in radians
             e.g. pi/2 for a disc
         factor: Factor by which the result gets multiplied
@@ -133,16 +133,16 @@ def rot_cone_in_air(
     Returns:
         Film coefficients
     """
-    return 2.73*(rot_freq/sin(cone_angle))**.8*rad**.6*factor
+    return 2.73*(rotation_frequency/sin(cone_angle))**.8*radius**.6*factor
 
 
 @curry
-def rot_cyl_air_gap(
-        surf0_temp: ndarray = None,
-        surf1_temp: ndarray = None,
+def rotating_cylinder_air_gap(
+        surface0_temperature: ndarray = None,
+        surface1_temperature: ndarray = None,
         fluid: Fluid = None,  # for convenient use
-        rot_freq=1.,
-        rad=1.,
+        rotation_frequency=1.,
+        radius=1.,
         gap=1.,
         factor=1.,
 ) -> float:
@@ -153,78 +153,78 @@ def rot_cyl_air_gap(
     The cylinder surface of the rotor rotates.
 
     Args:
-        surf0_temp: Not used
-        surf1_temp: Not used
+        surface0_temperature: Not used
+        surface1_temperature: Not used
         fluid: Not used
-        rot_freq: Rotor rotation frequency
-        rad: Gap radius
+        rotation_frequency: Rotor rotation frequency
+        radius: Gap radius
         gap: Gap width
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    return .765*(rot_freq*rad)**.666/gap**.333*factor
+    return .765*(rotation_frequency*radius)**.666/gap**.333*factor
 
 
 @curry
 def plate(
-        surf_temp: ndarray,
-        fluid_temp: ndarray,
+        surface_temperature: ndarray,
+        fluid_temperature: ndarray,
         fluid: Fluid,
-        vel=.5,
+        velocity=.5,
         length=.5,
         factor=1.,
 ) -> ndarray:
     """Forced convection for longitudinal flow on a plane plate [Jun10]_.
 
     Args:
-        surf_temp: Surface temperature
-        fluid_temp: Bulk fluid temperature
+        surface_temperature: Surface temperature
+        fluid_temperature: Bulk fluid temperature
         fluid: Fluid
-        vel: Fluid velocity
+        velocity: Fluid velocity
         length: Surface length as characteristic length
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    condy, vol_capy, visc = _bound_layer_props(surf_temp, fluid_temp, fluid)
+    condy, vol_capy, visc = _bound_layer_props(surface_temperature, fluid_temperature, fluid)
     prandtl = visc*vol_capy/condy
-    reynolds = vel*length/visc
+    reynolds = velocity*length/visc
     # print(f'laminar {reynolds <= 3e5}')
     h = where(reynolds <= 3e5,
               .664*sqrt(reynolds)*prandtl**.33*condy/length,  # laminar flow
               .037*reynolds**.8*prandtl**.48*condy/length)  # turbulent flow
     return h*factor
-    # nusselt = h * surf_height / condy
+    # nusselt = h * surf_height / conductivity
 
 @curry
-def cyl_cross_flow(
-        surf_temp: ndarray,
-        fluid_temp: ndarray,
+def cylinder_cross_flow(
+        surface_temperature: ndarray,
+        fluid_temperature: ndarray,
         fluid: Fluid,
-        vel=.5,
-        rad=.5,
+        velocity=.5,
+        radius=.5,
         factor=1.,
 ) -> ndarray:
     """Forced convection for transverse flow on a cylinder [Jun10]_.
 
     Args:
-        surf_temp: Surface temperature
-        fluid_temp: Bulk fluid temperature
+        surface_temperature: Surface temperature
+        fluid_temperature: Bulk fluid temperature
         fluid: Fluid
-        vel: Fluid velocity
-        rad: Radius
+        velocity: Fluid velocity
+        radius: Radius
         factor: Factor by which the result gets multiplied
 
     Returns:
         Film coefficients
     """
-    condy, vol_capy, visc = _bound_layer_props(surf_temp, fluid_temp, fluid)
+    condy, vol_capy, visc = _bound_layer_props(surface_temperature, fluid_temperature, fluid)
     prandtl = visc*vol_capy/condy
-    length = .5*tau*rad
-    reynolds = vel*length/visc
+    length = .5*tau*radius
+    reynolds = velocity*length/visc
     h = where(reynolds <= 3e5,
               (.3 + .664*sqrt(reynolds)*prandtl**.33)*condy/length,  # laminar flow
               (.3 + .037*reynolds**.8*prandtl**.48)*condy/length)  # turbulent flow

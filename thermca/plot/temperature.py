@@ -4,14 +4,14 @@ import numpy as np
 import pyvista as pv
 
 from thermca.fem.fe_part import FEPart, FEPartSurf
-from thermca.links import CondLink, FilmLink, FlowLink
+from thermca.links import ConductanceLink, FilmLink, FlowLink
 from thermca.lpm.lp_construction import ABS_TOL, create_lp_elems, find_body_contacts
 from thermca.lpm.lp_cube import LPCube
 from thermca.lpm.lp_part import LPPart, LPPartSurf
 from thermca.mesh import extract_surface
 from thermca.plot import primitives as pp
-from thermca.plot.result import LINK, POINT_IN_TIME, SIM_SPAN
-from thermca.pointnodes import BoundNode, MatlNode, Node, StatNode
+from thermca.plot.result import LINK, POINT_IN_TIME, SIMULATION_SPAN
+from thermca.pointnodes import BoundaryNode, MaterialNode, Node, StationaryNode
 
 
 def _fe_surface(part, surf, system):
@@ -88,7 +88,7 @@ def _face_extent(face):
 
 
 def _lp_surface(part, surf):
-    blocks, cylinders, surfaces, _ = create_lp_elems(part.asm)
+    blocks, cylinders, surfaces, _ = create_lp_elems(part.assembly)
     # Solver volume indices are contiguous in cube then cylinder order,
     # regardless of material assignment or declaration order in the assembly.
     offsets = {}
@@ -142,7 +142,7 @@ def _part_field(net, view, part, surf):
 
     io = net.fe_part_to_io[part]
     mesh, dofs = _fe_surface(part, surf, io.fe_sys)
-    if part.mor_dof is None:
+    if part.reduced_degrees_of_freedom is None:
         states = view['ffe'][str(net._ffe_ios.index(io))]
         return mesh, states, lambda values: values[..., dofs]
 
@@ -154,15 +154,15 @@ def _part_field(net, view, part, surf):
 
 
 def _draw_nodes(plotter, nodes, positions, temps, limits, size, line_width):
-    for types in ((Node, MatlNode), (StatNode,), (BoundNode,)):
+    for types in ((Node, MaterialNode), (StationaryNode,), (BoundaryNode,)):
         idxs = [i for i, node in enumerate(nodes) if isinstance(node, types)]
         if not idxs:
             continue
         points, values = positions[idxs], temps[idxs]
         radii = np.full(len(idxs), size)
-        if types == (StatNode,):
+        if types == (StationaryNode,):
             pp.colored_points(points, values, line_width * 5, limits, False, plotter)
-        elif types == (BoundNode,):
+        elif types == (BoundaryNode,):
             pp.glowing_temp_clamping(points, radii, values, limits, plotter)
         else:
             pp.glowing_scaled_spheres(points, radii, values, limits, False, plotter)
@@ -175,17 +175,17 @@ def plot_temperature(data, elem, time, clim, time_scale_type, hide, dpi,
     time = times[-1] if time is None else time
     if not times[0] <= time <= times[-1]:
         raise ValueError("Temperature plot time outside the simulation time span.")
-    if time_scale_type not in (POINT_IN_TIME, SIM_SPAN):
+    if time_scale_type not in (POINT_IN_TIME, SIMULATION_SPAN):
         raise ValueError("Invalid time_scale_type.")
     if clim is not None:
         clim = np.asarray(clim, dtype=float)
         if clim.shape != (2,) or not np.isfinite(clim).all() or clim[0] >= clim[1]:
-            raise ValueError("clim must contain two increasing finite temperatures.")
+            raise ValueError("color_limits must contain two increasing finite temperatures.")
 
     surf = elem if isinstance(elem, (FEPartSurf, LPPartSurf)) else None
     if elem is None:
         parts = net._fe_parts + net._lp_parts
-        nodes = [node for node in net.elem_idx if isinstance(node, (Node, MatlNode, StatNode, BoundNode))]
+        nodes = [node for node in net.elem_idx if isinstance(node, (Node, MaterialNode, StationaryNode, BoundaryNode))]
     elif isinstance(elem, (FEPart, LPPart)) or surf is not None:
         parts = [surf.part if surf is not None else elem]
         nodes = []
@@ -199,7 +199,7 @@ def plot_temperature(data, elem, time, clim, time_scale_type, hide, dpi,
         if clim is not None:
             return values
         low, high = values.min(), values.max()
-        if time_scale_type == SIM_SPAN:
+        if time_scale_type == SIMULATION_SPAN:
             # Linear interpolation cannot exceed the saved extrema. Limit
             # temporary arrays to about 8 MiB or one frame, whichever is larger.
             batch = max(1, 1_000_000 // values.size)
@@ -249,8 +249,8 @@ def plot_temperature(data, elem, time, clim, time_scale_type, hide, dpi,
         plotter.add_scalar_bar(title='Temperature', vertical=True, title_font_size=font,
                                label_font_size=font, color=colors['fg'])
     if elem is None and LINK not in hide:
-        links = net.model._get_all_elems_of_types([CondLink, FilmLink, FlowLink])
-        pairs = [[net.elem_idx[link.elem0][0], net.elem_idx[link.elem1][0]] for link in links]
+        links = net.model._get_all_elems_of_types([ConductanceLink, FilmLink, FlowLink])
+        pairs = [[net.elem_idx[link.element0][0], net.elem_idx[link.element1][0]] for link in links]
         pp.lines(positions, np.asarray(pairs), thin, colors['link'], 1., plotter)
     if pp.NAME not in hide:
         labels = [surf] if surf is not None else parts + nodes

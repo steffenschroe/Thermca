@@ -8,11 +8,11 @@ from numpy import ndarray
 
 from thermca.baseelements import ModelElement, batch_values
 
-from thermca.pointnodes import StatNode, MatlNode, BoundNode, Node
+from thermca.pointnodes import StationaryNode, MaterialNode, BoundaryNode, Node
 from thermca.fem.fe_part import FEPartSurf
 from thermca.lpm.lp_part import LPPartSurf
 
-PointNode = Node | MatlNode | StatNode | BoundNode
+PointNode = Node | MaterialNode | StationaryNode | BoundaryNode
 PartSurf = FEPartSurf | LPPartSurf
 NetElement = PointNode | PartSurf  # Linkable network nodes
 
@@ -42,7 +42,7 @@ class HeatSource(ModelElement):
     single power value or function before building the network.
 
     Args:
-        net_elem: Point node or part surface
+        network_element: Point node or part surface
         heat: Heat (power) that will be fed in to the element. If given
             as a function, it receives the mean element temperature as
             a scalar and returns total power in watts.
@@ -58,17 +58,17 @@ class HeatSource(ModelElement):
     """
 
     def __init__(
-        self, net_elem: NetElement, heat: Union[float, HeatFunc], name: str = None
+        self, network_element: NetElement, heat: Union[float, HeatFunc], name: str = None
     ):
-        if not isinstance(net_elem, NetElement):
+        if not isinstance(network_element, NetElement):
             raise TypeError("Heat can only be fed into point nodes and surfaces!")
-        self.net_elem = net_elem
+        self.network_element = network_element
         self.heat = heat
         self.name = name
         self._register()
 
     @classmethod
-    def multi(
+    def multiple(
         cls,
         net_elems: Sequence[NetElement],
         heats: Union[float, HeatFunc, Sequence[float]],
@@ -102,7 +102,7 @@ class FluxSource(ModelElement):
     The surface cannot also have another FluxSource or a HeatSource.
 
     Args:
-        surf: Body surface
+        surface: Body surface
         flux: Heat flux density on the surface. It is a heat rate
             (power) per unit area. It can be given as a function that
             calculates the heat flux density dependent on the function
@@ -119,11 +119,11 @@ class FluxSource(ModelElement):
     """
 
     def __init__(
-        self, surf: LPPartSurf | FEPartSurf, flux: float | FluxFunc, name: str = None
+        self, surface: LPPartSurf | FEPartSurf, flux: float | FluxFunc, name: str = None
     ):
-        if not isinstance(surf, (LPPartSurf, FEPartSurf)):
+        if not isinstance(surface, (LPPartSurf, FEPartSurf)):
             raise TypeError("Heat flux can only be fed into surfaces of parts!")
-        self.surf = surf
+        self.surface = surface
         self.flux = flux
         self.name = name
         self._register()

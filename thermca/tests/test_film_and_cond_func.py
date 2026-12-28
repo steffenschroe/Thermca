@@ -5,16 +5,16 @@ import math
 import pytest
 from numpy import allclose, genfromtxt
 
-from thermca.lpm.asm import Asm
+from thermca.lpm.asm import Assembly
 from thermca.lpm.cube import Cube
-from thermca.lpm.asm import Surf
+from thermca.lpm.asm import Surface
 from thermca.materials import Solid, Fluid
 from thermca.model import Model
 from thermca.network import Network
 from thermca.source import HeatSource
 from thermca.lpm.lp_part import LPPart
-from thermca.pointnodes import BoundNode
-from thermca.links import FilmLink, CondLink
+from thermca.pointnodes import BoundaryNode
+from thermca.links import FilmLink, ConductanceLink
 
 
 def test_film_two_identcal_funcs():
@@ -27,29 +27,29 @@ def test_film_two_identcal_funcs():
     10 W/(m²K) to environment at 20 °C.
     """
 
-    test_air = Fluid(dens=1., spec_heat=1.5, condy=1.5, visc=2.)
+    test_air = Fluid(density=1., specific_heat=1.5, conductivity=1.5, viscosity=2.)
 
     def film_5(surf_temp, surround_temp, fluid):
         """Gets called in every solution step"""
         films = (
-            fluid.vol_capy_interp(surf_temp)
-            + fluid.condy_interp(surround_temp)
-            + fluid.visc_interp(surf_temp)
+            fluid.interpolate_volumetric_capacity(surf_temp)
+            + fluid.interpolate_conductivity(surround_temp)
+            + fluid.interpolate_viscosity(surf_temp)
         )  # Shoud create a vector filled with 5.
         return films
 
-    steel = Solid(dens=8000., spec_heat=500., condy=50.)
+    steel = Solid(density=8000., specific_heat=500., conductivity=50.)
 
-    with Asm() as asm:
+    with Assembly() as assembly:
         block = Cube(
             width=.5,
-            hgt=1.,
+            height=1.,
             depth=.05,
-            width_div=20,
-            hgt_div=80,
-            depth_div=2,
+            width_divisions=20,
+            height_divisions=80,
+            depth_divisions=2,
         )
-        Surf(
+        Surface(
             name='upper_faces',
             faces=[
                 block.face.left,
@@ -59,24 +59,24 @@ def test_film_two_identcal_funcs():
                 block.face.top,
             ],
         )
-        Surf(name='btm', faces=[block.face.btm])
+        Surface(name='bottom', faces=[block.face.bottom])
 
-    init_temp = 20.
+    initial_temperature = 20.
     with Model() as model:
-        cuboid = LPPart(asm=asm, matl=steel, init_temp=init_temp, name='cuboid')
-        env = BoundNode(
-            temp=20.,
-            posn=(-.3, .5, .025),
+        cuboid = LPPart(assembly=assembly, material=steel, initial_temperature=initial_temperature, name='cuboid')
+        env = BoundaryNode(
+            temperature=20.,
+            position=(-.3, .5, .025),
             name='environment'
         )
-        FilmLink(cuboid.surf.upper_faces, env, film_5, matl=test_air)
-        env2 = BoundNode(
-            temp=20.,
-            posn=(-.3, .5, .025),
+        FilmLink(cuboid.surface.upper_faces, env, film_5, material=test_air)
+        env2 = BoundaryNode(
+            temperature=20.,
+            position=(-.3, .5, .025),
             name='environment'
         )
-        FilmLink(cuboid.surf.upper_faces, env2, film_5, matl=test_air)
-        HeatSource(cuboid.surf.btm, 1000.)
+        FilmLink(cuboid.surface.upper_faces, env2, film_5, material=test_air)
+        HeatSource(cuboid.surface.bottom, 1000.)
 
     net = Network(model)
 
@@ -95,18 +95,18 @@ def test_film_two_identcal_funcs():
     ref_top_vert = ansys_res['Top_vertex']
     ref_btm_vert = ansys_res['Bottom_vertex']
 
-    res = net.sim([0., ref_time[-1]], method='LSODA')
+    res = net.simulate([0., ref_time[-1]], method='LSODA')
     # Test results on mean surface temperatures and node temperatures
-    sim_bottom = res[cuboid.surf.btm].temp(ref_time)
+    sim_bottom = res[cuboid.surface.bottom].temperature(ref_time)
     sim_btm_vert, sim_top_vert = (
-        res[cuboid].temp(ref_time, lctn=[(0., 0., .05), (.5, 1., .05)]).T
+        res[cuboid].temperature(ref_time, location=[(0., 0., .05), (.5, 1., .05)]).T
     )
-    # print(rtol(ref_bottom-init_temp, sim_bottom-init_temp))
-    # print(rtol(ref_top_vert-init_temp, sim_top_vert-init_temp))
-    # print(rtol(ref_btm_vert-init_temp, sim_btm_vert-init_temp))
-    assert allclose(ref_bottom - init_temp, sim_bottom - init_temp, rtol=.03)
-    assert allclose(ref_top_vert - init_temp, sim_top_vert - init_temp, rtol=.008)
-    assert allclose(ref_btm_vert - init_temp, sim_btm_vert - init_temp, rtol=.03)
+    # print(rtol(ref_bottom-initial_temperature, sim_bottom-initial_temperature))
+    # print(rtol(ref_top_vert-initial_temperature, sim_top_vert-initial_temperature))
+    # print(rtol(ref_btm_vert-initial_temperature, sim_btm_vert-initial_temperature))
+    assert allclose(ref_bottom - initial_temperature, sim_bottom - initial_temperature, rtol=.03)
+    assert allclose(ref_top_vert - initial_temperature, sim_top_vert - initial_temperature, rtol=.008)
+    assert allclose(ref_btm_vert - initial_temperature, sim_btm_vert - initial_temperature, rtol=.03)
 
 
 def test_film_two_different_funcs():
@@ -119,38 +119,38 @@ def test_film_two_different_funcs():
     10 W/(m²K) to environment at 20 °C.
     """
 
-    test_air = Fluid(dens=1., spec_heat=1.5, condy=1.5, visc=2.)
+    test_air = Fluid(density=1., specific_heat=1.5, conductivity=1.5, viscosity=2.)
 
     def film_5_0(surf_temp, surround_temp, fluid):
         """Gets called in every solution step"""
         films = (
-            fluid.vol_capy_interp(surf_temp)
-            + fluid.condy_interp(surround_temp)
-            + fluid.visc_interp(surf_temp)
+            fluid.interpolate_volumetric_capacity(surf_temp)
+            + fluid.interpolate_conductivity(surround_temp)
+            + fluid.interpolate_viscosity(surf_temp)
         )  # Shoud create a vector filled with 5.
         return films
 
     def film_5_1(surf_temp, surround_temp, fluid):
         """Gets called in every solution step"""
         films = (
-            fluid.vol_capy_interp(surf_temp)
-            + fluid.condy_interp(surround_temp)
-            + fluid.visc_interp(surf_temp)
+            fluid.interpolate_volumetric_capacity(surf_temp)
+            + fluid.interpolate_conductivity(surround_temp)
+            + fluid.interpolate_viscosity(surf_temp)
         )  # Shoud create a vector filled with 5.
         return films
 
-    steel = Solid(dens=8000., spec_heat=500., condy=50.)
+    steel = Solid(density=8000., specific_heat=500., conductivity=50.)
 
-    with Asm() as asm:
+    with Assembly() as assembly:
         block = Cube(
             width=.5,
-            hgt=1.,
+            height=1.,
             depth=.05,
-            width_div=20,
-            hgt_div=80,
-            depth_div=2,
+            width_divisions=20,
+            height_divisions=80,
+            depth_divisions=2,
         )
-        Surf(
+        Surface(
             name='upper_faces',
             faces=[
                 block.face.left,
@@ -160,24 +160,24 @@ def test_film_two_different_funcs():
                 block.face.top,
             ],
         )
-        Surf(name='btm', faces=[block.face.btm])
+        Surface(name='bottom', faces=[block.face.bottom])
 
-    init_temp = 20.
+    initial_temperature = 20.
     with Model() as model:
-        cuboid = LPPart(asm=asm, matl=steel, init_temp=init_temp, name='cuboid')
-        env = BoundNode(
-            temp=20.,
-            posn=(-.3, .5, .025),
+        cuboid = LPPart(assembly=assembly, material=steel, initial_temperature=initial_temperature, name='cuboid')
+        env = BoundaryNode(
+            temperature=20.,
+            position=(-.3, .5, .025),
             name='environment'
         )
-        FilmLink(cuboid.surf.upper_faces, env, film_5_0, matl=test_air)
-        env2 = BoundNode(
-            temp=20.,
-            posn=(-.3, .5, .025),
+        FilmLink(cuboid.surface.upper_faces, env, film_5_0, material=test_air)
+        env2 = BoundaryNode(
+            temperature=20.,
+            position=(-.3, .5, .025),
             name='environment'
         )
-        FilmLink(cuboid.surf.upper_faces, env2, film_5_1, matl=test_air)
-        HeatSource(cuboid.surf.btm, 1000.)
+        FilmLink(cuboid.surface.upper_faces, env2, film_5_1, material=test_air)
+        HeatSource(cuboid.surface.bottom, 1000.)
 
     net = Network(model)
 
@@ -196,18 +196,18 @@ def test_film_two_different_funcs():
     ref_top_vert = ansys_res['Top_vertex']
     ref_btm_vert = ansys_res['Bottom_vertex']
 
-    res = net.sim([0., ref_time[-1]], method='LSODA')
+    res = net.simulate([0., ref_time[-1]], method='LSODA')
     # Test results on mean surface temperatures and node temperatures
-    sim_bottom = res[cuboid.surf.btm].temp(ref_time)
+    sim_bottom = res[cuboid.surface.bottom].temperature(ref_time)
     sim_btm_vert, sim_top_vert = (
-        res[cuboid].temp(ref_time, lctn=[(0., 0., .05), (.5, 1., .05)]).T
+        res[cuboid].temperature(ref_time, location=[(0., 0., .05), (.5, 1., .05)]).T
     )
-    # print(rtol(ref_bottom-init_temp, sim_bottom-init_temp))
-    # print(rtol(ref_top_vert-init_temp, sim_top_vert-init_temp))
-    # print(rtol(ref_btm_vert-init_temp, sim_btm_vert-init_temp))
-    assert allclose(ref_bottom - init_temp, sim_bottom - init_temp, rtol=.03)
-    assert allclose(ref_top_vert - init_temp, sim_top_vert - init_temp, rtol=.008)
-    assert allclose(ref_btm_vert - init_temp, sim_btm_vert - init_temp, rtol=.03)
+    # print(rtol(ref_bottom-initial_temperature, sim_bottom-initial_temperature))
+    # print(rtol(ref_top_vert-initial_temperature, sim_top_vert-initial_temperature))
+    # print(rtol(ref_btm_vert-initial_temperature, sim_btm_vert-initial_temperature))
+    assert allclose(ref_bottom - initial_temperature, sim_bottom - initial_temperature, rtol=.03)
+    assert allclose(ref_top_vert - initial_temperature, sim_top_vert - initial_temperature, rtol=.008)
+    assert allclose(ref_btm_vert - initial_temperature, sim_btm_vert - initial_temperature, rtol=.03)
 
 
 def test_cond_two_identcal_funcs():
@@ -220,29 +220,29 @@ def test_cond_two_identcal_funcs():
     10 W/(m²K) to environment at 20 °C.
     """
 
-    test_air = Fluid(dens=1., spec_heat=1.5, condy=1.5, visc=2.)
+    test_air = Fluid(density=1., specific_heat=1.5, conductivity=1.5, viscosity=2.)
 
     def cond_5(surf_temp, surround_temp, fluid):
         """Gets called in every solution step"""
         films = (
-            fluid.vol_capy_interp(surf_temp)
-            + fluid.condy_interp(surround_temp)
-            + fluid.visc_interp(surf_temp)
+            fluid.interpolate_volumetric_capacity(surf_temp)
+            + fluid.interpolate_conductivity(surround_temp)
+            + fluid.interpolate_viscosity(surf_temp)
         )  # Shoud create a vector filled with 5.
         return films * 1.125  # film * area
 
-    steel = Solid(dens=8000., spec_heat=500., condy=50.)
+    steel = Solid(density=8000., specific_heat=500., conductivity=50.)
 
-    with Asm() as asm:
+    with Assembly() as assembly:
         block = Cube(
             width=.5,
-            hgt=1.,
+            height=1.,
             depth=.05,
-            width_div=20,
-            hgt_div=80,
-            depth_div=2,
+            width_divisions=20,
+            height_divisions=80,
+            depth_divisions=2,
         )
-        Surf(
+        Surface(
             name='upper_faces',
             faces=[
                 block.face.left,
@@ -252,24 +252,24 @@ def test_cond_two_identcal_funcs():
                 block.face.top,
             ],
         )
-        Surf(name='btm', faces=[block.face.btm])
+        Surface(name='bottom', faces=[block.face.bottom])
 
-    init_temp = 20.
+    initial_temperature = 20.
     with Model() as model:
-        cuboid = LPPart(asm=asm, matl=steel, init_temp=init_temp, name='cuboid')
-        env = BoundNode(
-            temp=20.,
-            posn=(-.3, .5, .025),
+        cuboid = LPPart(assembly=assembly, material=steel, initial_temperature=initial_temperature, name='cuboid')
+        env = BoundaryNode(
+            temperature=20.,
+            position=(-.3, .5, .025),
             name='environment'
         )
-        CondLink(cuboid.surf.upper_faces, env, cond_5, matl=test_air)
-        env2 = BoundNode(
-            temp=20.,
-            posn=(-.3, .5, .025),
+        ConductanceLink(cuboid.surface.upper_faces, env, cond_5, material=test_air)
+        env2 = BoundaryNode(
+            temperature=20.,
+            position=(-.3, .5, .025),
             name='environment'
         )
-        CondLink(cuboid.surf.upper_faces, env2, cond_5, matl=test_air)
-        HeatSource(cuboid.surf.btm, 1000.)
+        ConductanceLink(cuboid.surface.upper_faces, env2, cond_5, material=test_air)
+        HeatSource(cuboid.surface.bottom, 1000.)
 
     net = Network(model)
 
@@ -288,18 +288,18 @@ def test_cond_two_identcal_funcs():
     ref_top_vert = ansys_res['Top_vertex']
     ref_btm_vert = ansys_res['Bottom_vertex']
 
-    res = net.sim([0., ref_time[-1]], method='LSODA')
+    res = net.simulate([0., ref_time[-1]], method='LSODA')
     # Test results on mean surface temperatures and node temperatures
-    sim_bottom = res[cuboid.surf.btm].temp(ref_time)
+    sim_bottom = res[cuboid.surface.bottom].temperature(ref_time)
     sim_btm_vert, sim_top_vert = (
-        res[cuboid].temp(ref_time, lctn=[(0., 0., .05), (.5, 1., .05)]).T
+        res[cuboid].temperature(ref_time, location=[(0., 0., .05), (.5, 1., .05)]).T
     )
-    # print(rtol(ref_bottom-init_temp, sim_bottom-init_temp))
-    # print(rtol(ref_top_vert-init_temp, sim_top_vert-init_temp))
-    # print(rtol(ref_btm_vert-init_temp, sim_btm_vert-init_temp))
-    assert allclose(ref_bottom - init_temp, sim_bottom - init_temp, rtol=.03)
-    assert allclose(ref_top_vert - init_temp, sim_top_vert - init_temp, rtol=.008)
-    assert allclose(ref_btm_vert - init_temp, sim_btm_vert - init_temp, rtol=.03)
+    # print(rtol(ref_bottom-initial_temperature, sim_bottom-initial_temperature))
+    # print(rtol(ref_top_vert-initial_temperature, sim_top_vert-initial_temperature))
+    # print(rtol(ref_btm_vert-initial_temperature, sim_btm_vert-initial_temperature))
+    assert allclose(ref_bottom - initial_temperature, sim_bottom - initial_temperature, rtol=.03)
+    assert allclose(ref_top_vert - initial_temperature, sim_top_vert - initial_temperature, rtol=.008)
+    assert allclose(ref_btm_vert - initial_temperature, sim_btm_vert - initial_temperature, rtol=.03)
 
 
 def test_cond_two_different_funcs():
@@ -312,38 +312,38 @@ def test_cond_two_different_funcs():
     10 W/(m²K) to environment at 20 °C.
     """
 
-    test_air = Fluid(dens=1., spec_heat=1.5, condy=1.5, visc=2.)
+    test_air = Fluid(density=1., specific_heat=1.5, conductivity=1.5, viscosity=2.)
 
     def cond_0(surf_temp, surround_temp, fluid):
         """Gets called in every solution step"""
         films = (
-                fluid.vol_capy_interp(surf_temp)
-                + fluid.condy_interp(surround_temp)
-                + fluid.visc_interp(surf_temp)
+                fluid.interpolate_volumetric_capacity(surf_temp)
+                + fluid.interpolate_conductivity(surround_temp)
+                + fluid.interpolate_viscosity(surf_temp)
         )  # Shoud create a vector filled with 5.
         return films * 1.125  # film * area
 
     def cond_1(surf_temp, surround_temp, fluid):
         """Gets called in every solution step"""
         films = (
-                fluid.vol_capy_interp(surf_temp)
-                + fluid.condy_interp(surround_temp)
-                + fluid.visc_interp(surf_temp)
+                fluid.interpolate_volumetric_capacity(surf_temp)
+                + fluid.interpolate_conductivity(surround_temp)
+                + fluid.interpolate_viscosity(surf_temp)
         )  # Shoud create a vector filled with 5.
         return films * 1.125  # film * area
 
-    steel = Solid(dens=8000., spec_heat=500., condy=50.)
+    steel = Solid(density=8000., specific_heat=500., conductivity=50.)
 
-    with Asm() as asm:
+    with Assembly() as assembly:
         block = Cube(
             width=.5,
-            hgt=1.,
+            height=1.,
             depth=.05,
-            width_div=20,
-            hgt_div=80,
-            depth_div=2,
+            width_divisions=20,
+            height_divisions=80,
+            depth_divisions=2,
         )
-        Surf(
+        Surface(
             name='upper_faces',
             faces=[
                 block.face.left,
@@ -353,24 +353,24 @@ def test_cond_two_different_funcs():
                 block.face.top,
             ],
         )
-        Surf(name='btm', faces=[block.face.btm])
+        Surface(name='bottom', faces=[block.face.bottom])
 
-    init_temp = 20.
+    initial_temperature = 20.
     with Model() as model:
-        cuboid = LPPart(asm=asm, matl=steel, init_temp=init_temp, name='cuboid')
-        env = BoundNode(
-            temp=20.,
-            posn=(-.3, .5, .025),
+        cuboid = LPPart(assembly=assembly, material=steel, initial_temperature=initial_temperature, name='cuboid')
+        env = BoundaryNode(
+            temperature=20.,
+            position=(-.3, .5, .025),
             name='environment'
         )
-        CondLink(cuboid.surf.upper_faces, env, cond_0, matl=test_air)
-        env2 = BoundNode(
-            temp=20.,
-            posn=(-.3, .5, .025),
+        ConductanceLink(cuboid.surface.upper_faces, env, cond_0, material=test_air)
+        env2 = BoundaryNode(
+            temperature=20.,
+            position=(-.3, .5, .025),
             name='environment'
         )
-        CondLink(cuboid.surf.upper_faces, env2, cond_1, matl=test_air)
-        HeatSource(cuboid.surf.btm, 1000.)
+        ConductanceLink(cuboid.surface.upper_faces, env2, cond_1, material=test_air)
+        HeatSource(cuboid.surface.bottom, 1000.)
 
     net = Network(model)
 
@@ -389,18 +389,18 @@ def test_cond_two_different_funcs():
     ref_top_vert = ansys_res['Top_vertex']
     ref_btm_vert = ansys_res['Bottom_vertex']
 
-    res = net.sim([0., ref_time[-1]], method='LSODA')
+    res = net.simulate([0., ref_time[-1]], method='LSODA')
     # Test results on mean surface temperatures and node temperatures
-    sim_bottom = res[cuboid.surf.btm].temp(ref_time)
+    sim_bottom = res[cuboid.surface.bottom].temperature(ref_time)
     sim_btm_vert, sim_top_vert = (
-        res[cuboid].temp(ref_time, lctn=[(0., 0., .05), (.5, 1., .05)]).T
+        res[cuboid].temperature(ref_time, location=[(0., 0., .05), (.5, 1., .05)]).T
     )
-    # print(rtol(ref_bottom-init_temp, sim_bottom-init_temp))
-    # print(rtol(ref_top_vert-init_temp, sim_top_vert-init_temp))
-    # print(rtol(ref_btm_vert-init_temp, sim_btm_vert-init_temp))
-    assert allclose(ref_bottom - init_temp, sim_bottom - init_temp, rtol=.03)
-    assert allclose(ref_top_vert - init_temp, sim_top_vert - init_temp, rtol=.008)
-    assert allclose(ref_btm_vert - init_temp, sim_btm_vert - init_temp, rtol=.03)
+    # print(rtol(ref_bottom-initial_temperature, sim_bottom-initial_temperature))
+    # print(rtol(ref_top_vert-initial_temperature, sim_top_vert-initial_temperature))
+    # print(rtol(ref_btm_vert-initial_temperature, sim_btm_vert-initial_temperature))
+    assert allclose(ref_bottom - initial_temperature, sim_bottom - initial_temperature, rtol=.03)
+    assert allclose(ref_top_vert - initial_temperature, sim_top_vert - initial_temperature, rtol=.008)
+    assert allclose(ref_btm_vert - initial_temperature, sim_btm_vert - initial_temperature, rtol=.03)
 
 
 def rtol(sim, ref):

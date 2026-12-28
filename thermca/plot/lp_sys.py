@@ -9,8 +9,8 @@ from scipy import spatial
 import pyvista as pv
 
 from thermca.plot import primitives as pp
-from thermca.plot.primitives import CAPY, HEAT, COND, CONN, TEMP, COLOR_BAR
-from thermca.plot.primitives import HEAT_SRC, VOL, AREA, color_themes, AXES
+from thermca.plot.primitives import CAPACITY, HEAT, CONDUCTANCE, CONNECTION, TEMPERATURE, COLOR_BAR
+from thermca.plot.primitives import HEAT_SOURCE, VOLUME, AREA, color_themes, AXES
 from thermca.plot.primitives import glowing_temp_clamping
 
 if TYPE_CHECKING:
@@ -118,7 +118,7 @@ def static_result(
         posns = vstack((posns, film_posns))
 
     # # Scaling of plot symbols
-    if geo_scale_type == VOL:
+    if geo_scale_type == VOLUME:
         draw_geos = lp_sys.vol
     elif geo_scale_type == AREA:
         draw_geos = (lp_sys.vol**.333)**2.
@@ -136,7 +136,7 @@ def static_result(
     cond_scale = scale(cond_data.sum())
     heat_scale = scale(aabs(heat_data).sum() + aabs(bc_heats).sum())
 
-    if geo_scale_type == VOL:
+    if geo_scale_type == VOLUME:
         calc_capy_rad = lambda volus: (volus*3/(2*tau))**.3333
         calc_heat_rad = lambda volus: (6*aabs(volus)/(1.732*tau))**.3333  # 3**.5 = 1.732
         calc_cond_rad = lambda volus: (.6666*volus/tau)**.3333
@@ -150,7 +150,7 @@ def static_result(
     # # Draw symbols
 
     # Conductance lines from capacity to capacity
-    if CONN not in hide:
+    if CONNECTION not in hide:
         # Combine link indices
         pp.lines(
             posns,
@@ -183,7 +183,7 @@ def static_result(
     heat_posn = cond_posn = posn0 + .5 * dirn - heat_dirn * (.5 * (cond_lgth + heat_lgth) - cond_lgth)[:, None]
 
     # Draw heat and conductance
-    if COND not in hide:
+    if CONDUCTANCE not in hide:
         pp.cond_cylinders(cond_posn, cond_rad, cond_lgth, cond_dirn, color=clr_theme['cond_cyl'], opacity=.85, plotter=plotter)  # opacity=.85,
 
     if HEAT not in hide:
@@ -191,8 +191,8 @@ def static_result(
 
     # Capacity spheres with temperature glow
     capy_rad = calc_capy_rad(lp_sys.M_diag * capy_scale)
-    if CAPY not in hide:
-        if TEMP not in hide:
+    if CAPACITY not in hide:
+        if TEMPERATURE not in hide:
             # Don't draw 'zero' capacity nodes on surfaces
             # Include the boundary clamps in the same temperature range.
             temps = hstack((result.temps, bc_temps, bc_film_temps))
@@ -219,7 +219,7 @@ def static_result(
         # Both prescribed and film temperatures use the same clamp symbol.
         def draw_clamps(idxs, temps):
             radii = full(len(idxs), mean(capy_rad))
-            if TEMP in hide:
+            if TEMPERATURE in hide:
                 pp.temp_clamping(posns[idxs], radii, clr_theme['temp_clamp'], plotter)
             else:
                 glowing_temp_clamping(posns[idxs], radii, temps, clim, plotter=plotter)
@@ -230,7 +230,7 @@ def static_result(
         draw_clamps(film_dof_idxs, bc_film_temps)
 
     # Heat sources
-    if HEAT_SRC not in hide:
+    if HEAT_SOURCE not in hide:
         heat_src_dirn = array([.7071, .7071, 0]) if draw2d else array([.577, .577, -.577])
 
         for surf_idx, bc_heat in zip(bc_heat_idxs, bc_heats):
@@ -240,7 +240,7 @@ def static_result(
             powers = bc_heat * areas / areas.sum()
             pp.heat_sources(
                 posns[dof_idxs],
-                zeros(len(dof_idxs)) if CAPY in hide else capy_rad[dof_idxs],
+                zeros(len(dof_idxs)) if CAPACITY in hide else capy_rad[dof_idxs],
                 calc_heat_rad(powers * heat_scale),
                 heat_src_dirn,
                 thick_line,
@@ -256,52 +256,52 @@ def static_result(
 
 
 if __name__ == '__main__':
-    from thermca.lpm.asm import Asm
+    from thermca.lpm.asm import Assembly
     from thermca.lpm.cube import Cube
-    from thermca.lpm.cyl import Cyl
-    from thermca.lpm.asm import Surf, ForceConts
+    from thermca.lpm.cyl import Cylinder
+    from thermca.lpm.asm import Surface, ForcedContacts
     from thermca.lpm.lp_system import LPSystem
     from thermca.materials import Solid
     from thermca.static_bcs import TempBC, HeatBC, FilmBC, FluxBC
 
-    with Asm() as asm:
+    with Assembly() as asm:
         left_block = Cube(
             'left_block',
-            posn=(0., 0., 0.),
+            position=(0., 0., 0.),
             width=2.,
-            width_div=5,
-            hgt=3.,
-            hgt_div=2,
+            width_divisions=5,
+            height=3.,
+            height_divisions=2,
             depth=4.,
-            depth_div=3,
+            depth_divisions=3,
         )
         right_block = Cube(
             'right_block',
-            posn=(left_block.width, 0., 0.),
+            position=(left_block.width, 0., 0.),
             width=2.,
-            width_div=5,
-            hgt=3.,
-            hgt_div=2,
+            width_divisions=5,
+            height=3.,
+            height_divisions=2,
             depth=4.,
-            depth_div=3,
+            depth_divisions=3,
         )
-        left = Surf(
+        left = Surface(
             name='left',
             faces=[left_block.face.left]
         )
-        right = Surf(
+        right = Surface(
             name='right',
             faces=[right_block.face.right]
         )
-        top = Surf(
+        top = Surface(
             name='top',
             faces=[right_block.face.top]
         )
 
     test_matl = Solid(
-        condy=1.5,
-        dens=1.,
-        spec_heat=1.)
+        conductivity=1.5,
+        density=1.,
+        specific_heat=1.)
 
     # pl = asm.plot(dpi=250)
     part = LPSystem(asm, 0., test_matl)

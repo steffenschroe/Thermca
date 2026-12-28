@@ -4,17 +4,17 @@ import math
 
 from numpy import allclose, genfromtxt
 
-from thermca.lpm.asm import Asm
+from thermca.lpm.asm import Assembly
 from thermca.lpm.cube import Cube
-from thermca.lpm.cyl import Cyl, EQUAL_RAD
-from thermca.lpm.asm import Surf, ForceConts
+from thermca.lpm.cyl import Cylinder, EQUAL_RAD
+from thermca.lpm.asm import Surface, ForcedContacts
 from thermca.lpm.lp_system import LPSystem
 from thermca.materials import Solid
 from thermca.model import Model
 from thermca.network import Network
 from thermca.source import HeatSource, FluxSource
 from thermca.lpm.lp_part import LPPart
-from thermca.pointnodes import BoundNode
+from thermca.pointnodes import BoundaryNode
 from thermca.links import FilmLink
 from thermca.mesh import Mesh
 from thermca.fem.fe_part import FEPart
@@ -34,23 +34,23 @@ def test_linked_lp_and_fe_part():
     """
 
     steel = Solid(
-        dens=8000.,
-        spec_heat=500.,
-        condy=50.)
+        density=8000.,
+        specific_heat=500.,
+        conductivity=50.)
 
     # half_flat_cuboid: .5x.5x.05; body: 'cuboid', surfs: 'bottom', 'middel', 'top'
     half_cuboid = Mesh.read('half_flat_cuboid.med')
 
-    with Asm() as asm:
+    with Assembly() as asm:
         block = Cube(
             width=.5,
-            hgt=.5,
+            height=.5,
             depth=.05,
-            width_div=2,
-            hgt_div=40,
-            depth_div=1,
+            width_divisions=2,
+            height_divisions=40,
+            depth_divisions=1,
         )
-        Surf(
+        Surface(
             name='upper_faces',
             faces=[
                 block.face.left,
@@ -60,31 +60,31 @@ def test_linked_lp_and_fe_part():
                 block.face.top,
             ]
         )
-        Surf(name='btm', faces=[block.face.btm])
+        Surface(name='bottom', faces=[block.face.bottom])
 
     with Model() as model:
         lower_cuboid = FEPart(
             half_cuboid, steel,
-            init_temp=20.,
-            mor_dof=10,
+            initial_temperature=20.,
+            reduced_degrees_of_freedom=10,
             name='lower_cuboid')
         upper_cuboid = LPPart(
-            posn=(0., .5, 0.),
-            asm=asm,
-            matl=steel,
-            init_temp=20.,
+            position=(0., .5, 0.),
+            assembly=asm,
+            material=steel,
+            initial_temperature=20.,
             name='upper_cuboid'
         )
-        env = BoundNode(
-            temp=20.,
-            posn=(-.3, .5, .025),
+        env = BoundaryNode(
+            temperature=20.,
+            position=(-.3, .5, .025),
             name='environment')
-        HeatSource(lower_cuboid.surf.bottom, 1000.)
-        FilmLink.multi(
-            [lower_cuboid.surf.middel, upper_cuboid.surf.upper_faces],
+        HeatSource(lower_cuboid.surface.bottom, 1000.)
+        FilmLink.multiple(
+            [lower_cuboid.surface.middel, upper_cuboid.surface.upper_faces],
             env,
             10.)
-        FilmLink(lower_cuboid.surf.top, upper_cuboid.surf.btm, 1000.)
+        FilmLink(lower_cuboid.surface.top, upper_cuboid.surface.bottom, 1000.)
 
     net = Network(model)
 
@@ -97,10 +97,10 @@ def test_linked_lp_and_fe_part():
     ref_time = ansys_res['Time']
     ref_bottom = ansys_res['Bottom']
 
-    res = net.sim(
+    res = net.simulate(
         [0., ref_time[-1]],
     )
-    sim_bottom = res[lower_cuboid.surf.bottom].temp(ref_time)
+    sim_bottom = res[lower_cuboid.surface.bottom].temperature(ref_time)
     assert allclose(ref_bottom, sim_bottom, rtol=0, atol=2.)
 
 
@@ -131,54 +131,54 @@ def test_parts_with_unequal_heat_sources_on_connected_surfaces():
     outer_film = 50.
 
     steel = Solid(
-        condy=25.,
-        dens=8000.,
-        spec_heat=500.)
+        conductivity=25.,
+        density=8000.,
+        specific_heat=500.)
 
-    with Asm() as asm:
-        inner_cyl = Cyl(
-            inner_rad=.01,
-            rad_div=7,
-            outer_rad=.05,
-            lgth=.05,
+    with Assembly() as asm:
+        inner_cyl = Cylinder(
+            inner_radius=.01,
+            radial_divisions=7,
+            outer_radius=.05,
+            length=.05,
             name='inner_cyl'
         )
-        Surf(
+        Surface(
             name='inner',
             faces=[inner_cyl.face.inner],
         )
-        Surf(
+        Surface(
             name='outer',
             faces=[inner_cyl.face.outer],
         )
 
     with Model() as fem_model:
         inner_tube = LPPart(
-            asm=asm,
-            matl=steel,
-            init_temp=init_temp,
+            assembly=asm,
+            material=steel,
+            initial_temperature=init_temp,
             name='inner_tube',
         )
         outer_tube = FEPart(
             mesh=outer_mesh,
-            matl=steel,
-            init_temp=init_temp,
+            material=steel,
+            initial_temperature=init_temp,
             name='outer_tube',
         )
-        env = BoundNode(
-            temp=init_temp,
-            posn=(0., .13, .025),
+        env = BoundaryNode(
+            temperature=init_temp,
+            position=(0., .13, .025),
             name='environment')
-        FilmLink(inner_tube.surf.outer, outer_tube.surf.inner, gap_film)
-        FilmLink(outer_tube.surf.outer, env, outer_film)
-        FilmLink(inner_tube.surf.inner, env, outer_film)
-        HeatSource(inner_tube.surf.outer, 150.)
-        HeatSource(outer_tube.surf.inner, 250.)
+        FilmLink(inner_tube.surface.outer, outer_tube.surface.inner, gap_film)
+        FilmLink(outer_tube.surface.outer, env, outer_film)
+        FilmLink(inner_tube.surface.inner, env, outer_film)
+        HeatSource(inner_tube.surface.outer, 150.)
+        HeatSource(outer_tube.surface.inner, 250.)
     # fem_model.plot().show()
     net = Network(fem_model)
     # net.plot().show()
-    res = net.sim((0., 3. * 60 * 60))
-    outer_tube_outer_temps = res[outer_tube.surf.outer].temp(time=ref_times)
+    res = net.simulate((0., 3. * 60 * 60))
+    outer_tube_outer_temps = res[outer_tube.surface.outer].temperature(time=ref_times)
     # print(f"{ref_outer_tube_outer=}, \n{outer_tube_outer_temps=}")
     # print("dtemp_max: ", max(abs(ref_outer_tube_outer-outer_tube_outer_temps)))
     num_temps = len(ref_outer_tube_outer)

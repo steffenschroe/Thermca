@@ -7,7 +7,7 @@ from numpy import array, genfromtxt, allclose, zeros, sin, cos, exp, pi
 
 from thermca import *
 
-test_steel = Solid(dens=8000.0, spec_heat=500.0, condy=50.0)
+test_steel = Solid(density=8000.0, specific_heat=500.0, conductivity=50.0)
 
 
 @pytest.mark.parametrize('mor_dof', [None, 20])
@@ -24,11 +24,11 @@ def test_part_flux_and_film(mor_dof):
     """
 
     class Rod:
-        lgth = 1.0
-        condy = 0.2
-        dens = 1.0
-        spec_heat = 2.0
-        init_temp = 1.0
+        length = 1.0
+        conductivity = 0.2
+        density = 1.0
+        specific_heat = 2.0
+        initial_temperature = 1.0
         heat_flux = 1.0  # On left end x = 0.
         bound_temp = 0.0  # On right end x = 1.
         result_lctns = [(0.3, 0.0, 0.0)]
@@ -36,10 +36,10 @@ def test_part_flux_and_film(mor_dof):
 
     def pde(rod):
         """Analytical solution as reference"""
-        l = rod.lgth
-        a = rod.condy / (rod.dens * rod.spec_heat)  # thermal diffusivity
-        la = rod.condy
-        tx0 = rod.init_temp
+        l = rod.length
+        a = rod.conductivity / (rod.density * rod.specific_heat)  # thermal diffusivity
+        la = rod.conductivity
+        tx0 = rod.initial_temperature
         q0 = rod.heat_flux
         t1 = rod.bound_temp
         result = zeros((len(rod.result_times), len(rod.result_lctns)))
@@ -67,26 +67,26 @@ def test_part_flux_and_film(mor_dof):
 
     def fem_sim(rod):
         cuboid_mesh = Mesh.read('rod_1x.05x.05.med')
-        test_matl = Solid(condy=Rod.condy, dens=Rod.dens, spec_heat=Rod.spec_heat)
+        test_matl = Solid(conductivity=Rod.conductivity, density=Rod.density, specific_heat=Rod.specific_heat)
         with Model() as model:
             cuboid = FEPart(
                 mesh=cuboid_mesh,
-                matl=test_matl,
-                init_temp=rod.init_temp,
-                mor_dof=mor_dof,
+                material=test_matl,
+                initial_temperature=rod.initial_temperature,
+                reduced_degrees_of_freedom=mor_dof,
                 name='rod',
             )
-            env = BoundNode(temp=rod.bound_temp)
-            FluxSource(cuboid.surf.left, flux=rod.heat_flux)
-            FilmLink(cuboid.surf.right, env, 1.0e3)
-        result = Network(model).sim(
+            env = BoundaryNode(temperature=rod.bound_temp)
+            FluxSource(cuboid.surface.left, flux=rod.heat_flux)
+            FilmLink(cuboid.surface.right, env, 1.0e3)
+        result = Network(model).simulate(
             time_span=(rod.result_times[0], rod.result_times[-1]), method='LSODA'
         )
         # Capacity is physical and independent of the order reduction.
-        assert allclose(result[cuboid].capy(), cuboid.vol() * Rod.dens * Rod.spec_heat)
+        assert allclose(result[cuboid].capacity(), cuboid.volume() * Rod.density * Rod.specific_heat)
         sim_temps = zeros((len(rod.result_times), len(rod.result_lctns)))
         for itime, time in enumerate(rod.result_times):
-            sim_temps[itime, :] = result[cuboid].temp(time, rod.result_lctns)
+            sim_temps[itime, :] = result[cuboid].temperature(time, rod.result_lctns)
         return sim_temps
 
     ref_temps = pde(Rod).ravel()
@@ -116,13 +116,13 @@ def test_part_heat_and_film(mor_dof):
         cuboid = FEPart(
             mesh,
             test_steel,
-            init_temp=init_temp,
-            mor_dof=mor_dof,
+            initial_temperature=init_temp,
+            reduced_degrees_of_freedom=mor_dof,
             name='cuboid',
         )
-        env = BoundNode(temp=20.0, posn=(-0.3, 0.5, 0.025), name='environment')
-        HeatSource(cuboid.surf.bottom, 1000.0)
-        FilmLink(cuboid.surf.upper_faces, env, 10.0)
+        env = BoundaryNode(temperature=20.0, position=(-0.3, 0.5, 0.025), name='environment')
+        HeatSource(cuboid.surface.bottom, 1000.0)
+        FilmLink(cuboid.surface.upper_faces, env, 10.0)
 
     net = Network(model)
 
@@ -141,24 +141,24 @@ def test_part_heat_and_film(mor_dof):
     ref_top_vert = ansys_res['Top_vertex']
     ref_btm_vert = ansys_res['Bottom_vertex']
 
-    res = net.sim([0.0, ref_time[-1]], method='LSODA')
+    res = net.simulate([0.0, ref_time[-1]], method='LSODA')
     # Test results on mean surface temperatures and node temperatures
-    sim_bottom = res[cuboid.surf.bottom].temp(ref_time)
+    sim_bottom = res[cuboid.surface.bottom].temperature(ref_time)
     sim_btm_vert, sim_top_vert = (
         res[cuboid]
-        .temp(
+        .temperature(
             ref_time,
-            lctn=[
+            location=[
                 (0.0, 0.0, 0.05),
                 (0.5, 1.0, 0.05),
             ],
         )
         .T
     )
-    # print(f"{mor_dof=}")
-    # print(rtol(ref_bottom - init_temp, sim_bottom - init_temp))
-    # print(rtol(ref_top_vert - init_temp, sim_top_vert - init_temp))
-    # print(rtol(ref_btm_vert - init_temp, sim_btm_vert - init_temp))
+    # print(f"{reduced_degrees_of_freedom=}")
+    # print(rtol(ref_bottom - initial_temperature, sim_bottom - initial_temperature))
+    # print(rtol(ref_top_vert - initial_temperature, sim_top_vert - initial_temperature))
+    # print(rtol(ref_btm_vert - initial_temperature, sim_btm_vert - initial_temperature))
     if mor_dof is None:
         assert allclose(ref_bottom - init_temp, sim_bottom - init_temp, rtol=0.0007)
         assert allclose(ref_top_vert - init_temp, sim_top_vert - init_temp, rtol=0.002)
@@ -186,13 +186,13 @@ def test_part_multi_film_on_surf(mor_dof):
 
     with Model() as model:
         cuboid = FEPart(
-            mesh, test_steel, init_temp=init_temp, mor_dof=mor_dof, name='cuboid'
+            mesh, test_steel, initial_temperature=init_temp, reduced_degrees_of_freedom=mor_dof, name='cuboid'
         )
-        env0 = BoundNode(temp=20.0, posn=(-0.3, 0.25, 0.025), name='environment0')
-        env1 = BoundNode(temp=20.0, posn=(-0.3, 0.75, 0.025), name='environment1')
-        HeatSource(cuboid.surf.bottom, 1000.0)
-        FilmLink(cuboid.surf.upper_faces, env0, 4.0)
-        FilmLink(cuboid.surf.upper_faces, env1, 6.0)
+        env0 = BoundaryNode(temperature=20.0, position=(-0.3, 0.25, 0.025), name='environment0')
+        env1 = BoundaryNode(temperature=20.0, position=(-0.3, 0.75, 0.025), name='environment1')
+        HeatSource(cuboid.surface.bottom, 1000.0)
+        FilmLink(cuboid.surface.upper_faces, env0, 4.0)
+        FilmLink(cuboid.surface.upper_faces, env1, 6.0)
 
     net = Network(model)
 
@@ -211,24 +211,24 @@ def test_part_multi_film_on_surf(mor_dof):
     ref_top_vert = ansys_res['Top_vertex']
     ref_btm_vert = ansys_res['Bottom_vertex']
 
-    res = net.sim([0.0, ref_time[-1]], method='LSODA')
+    res = net.simulate([0.0, ref_time[-1]], method='LSODA')
     # Test results on mean surface temperatures and node temperatures
-    sim_bottom = res[cuboid.surf.bottom].temp(ref_time)
+    sim_bottom = res[cuboid.surface.bottom].temperature(ref_time)
     sim_btm_vert, sim_top_vert = (
         res[cuboid]
-        .temp(
+        .temperature(
             ref_time,
-            lctn=[
+            location=[
                 (0.0, 0.0, 0.05),
                 (0.5, 1.0, 0.05),
             ],
         )
         .T
     )
-    # print(f"{mor_dof=}")
-    # print(rtol(ref_bottom - init_temp, sim_bottom - init_temp))
-    # print(rtol(ref_top_vert - init_temp, sim_top_vert - init_temp))
-    # print(rtol(ref_btm_vert - init_temp, sim_btm_vert - init_temp))
+    # print(f"{reduced_degrees_of_freedom=}")
+    # print(rtol(ref_bottom - initial_temperature, sim_bottom - initial_temperature))
+    # print(rtol(ref_top_vert - initial_temperature, sim_top_vert - initial_temperature))
+    # print(rtol(ref_btm_vert - initial_temperature, sim_btm_vert - initial_temperature))
     if mor_dof is None:
         assert allclose(ref_bottom - init_temp, sim_bottom - init_temp, rtol=0.0007)
         assert allclose(ref_top_vert - init_temp, sim_top_vert - init_temp, rtol=0.002)
@@ -257,19 +257,19 @@ def test_part_heat_and_film_on_multi_surf(mor_dof):
         plate = FEPart(
             mesh,
             test_steel,
-            init_temp=init_temp,
-            mor_dof=mor_dof,
+            initial_temperature=init_temp,
+            reduced_degrees_of_freedom=mor_dof,
             name='cuboid',
         )
-        env = BoundNode(temp=20.0, posn=(-0.3, 0.5, 0.025), name='environment')
-        HeatSource(plate.surf.bottom, 1000.0)
-        FilmLink.multi(
+        env = BoundaryNode(temperature=20.0, position=(-0.3, 0.5, 0.025), name='environment')
+        HeatSource(plate.surface.bottom, 1000.0)
+        FilmLink.multiple(
             [
-                plate.surf.left,
-                plate.surf.right,
-                plate.surf.front,
-                plate.surf.back,
-                plate.surf.top,
+                plate.surface.left,
+                plate.surface.right,
+                plate.surface.front,
+                plate.surface.back,
+                plate.surface.top,
             ],
             env,
             10.0,
@@ -292,14 +292,14 @@ def test_part_heat_and_film_on_multi_surf(mor_dof):
     ref_top_vert = ansys_res['Top_vertex']
     ref_btm_vert = ansys_res['Bottom_vertex']
 
-    res = net.sim([0.0, ref_time[-1]], method='LSODA')
+    res = net.simulate([0.0, ref_time[-1]], method='LSODA')
     # Test results on mean surface temperatures and node temperatures
-    sim_bottom = res[plate.surf.bottom].temp(ref_time)
+    sim_bottom = res[plate.surface.bottom].temperature(ref_time)
     sim_btm_vert, sim_top_vert = (
         res[plate]
-        .temp(
+        .temperature(
             ref_time,
-            lctn=[
+            location=[
                 (
                     0.0,
                     0.0,
@@ -314,10 +314,10 @@ def test_part_heat_and_film_on_multi_surf(mor_dof):
         )
         .T
     )
-    # print(f"{mor_dof=}")
-    # print(rtol(ref_bottom - init_temp, sim_bottom - init_temp))
-    # print(rtol(ref_top_vert - init_temp, sim_top_vert - init_temp))
-    # print(rtol(ref_btm_vert - init_temp, sim_btm_vert - init_temp))
+    # print(f"{reduced_degrees_of_freedom=}")
+    # print(rtol(ref_bottom - initial_temperature, sim_bottom - initial_temperature))
+    # print(rtol(ref_top_vert - initial_temperature, sim_top_vert - initial_temperature))
+    # print(rtol(ref_btm_vert - initial_temperature, sim_btm_vert - initial_temperature))
     if mor_dof is None:
         assert allclose(ref_bottom - init_temp, sim_bottom - init_temp, rtol=0.003)
         assert allclose(ref_top_vert - init_temp, sim_top_vert - init_temp, rtol=0.02)
@@ -348,11 +348,11 @@ def test_part_with_film_func(mor_dof):
 
     with Model() as model:
         cuboid = FEPart(
-            mesh, test_steel, init_temp=20.0, mor_dof=mor_dof, name='cuboid'
+            mesh, test_steel, initial_temperature=20.0, reduced_degrees_of_freedom=mor_dof, name='cuboid'
         )
-        env = BoundNode(temp=20.0, posn=(-0.3, 0.5, 0.025), name='environment')
-        HeatSource(cuboid.surf.bottom, 1000.0)
-        FilmLink(cuboid.surf.upper_faces, env, film_10)
+        env = BoundaryNode(temperature=20.0, position=(-0.3, 0.5, 0.025), name='environment')
+        HeatSource(cuboid.surface.bottom, 1000.0)
+        FilmLink(cuboid.surface.upper_faces, env, film_10)
 
     net = Network(model)
 
@@ -367,10 +367,10 @@ def test_part_with_film_func(mor_dof):
     ref_time = ansys_res['Time']
     ref_bottom = ansys_res['Bottom']
 
-    res = net.sim([0.0, ref_time[-1]], method='LSODA')
+    res = net.simulate([0.0, ref_time[-1]], method='LSODA')
 
-    sim_bottom = res[cuboid.surf.bottom].temp(ref_time)
-    # print(f"{mor_dof=}")
+    sim_bottom = res[cuboid.surface.bottom].temperature(ref_time)
+    # print(f"{reduced_degrees_of_freedom=}")
     # print(f"{ref_time}")
     # print(f"{ref_bottom}")
     # print(f"{abs(ref_bottom-sim_bottom)=}")
@@ -396,24 +396,24 @@ def test_two_connected_parts(mor_dof):
         lower_cuboid = FEPart(
             half_cuboid,
             test_steel,
-            init_temp=20.0,
-            mor_dof=mor_dof,
+            initial_temperature=20.0,
+            reduced_degrees_of_freedom=mor_dof,
             name='lower_cuboid',
         )
         upper_cuboid = FEPart(
             half_cuboid,
             test_steel,
-            posn=(0.0, 0.5, 0.0),
-            mor_dof=mor_dof,
-            init_temp=20.0,
+            position=(0.0, 0.5, 0.0),
+            reduced_degrees_of_freedom=mor_dof,
+            initial_temperature=20.0,
             name='upper_cuboid',
         )
-        env = BoundNode(temp=20.0, name='environment')
-        HeatSource(lower_cuboid.surf.bottom, 1000.0)
-        FilmLink(lower_cuboid.surf.middel, env, 10.0)
-        FilmLink(lower_cuboid.surf.top, upper_cuboid.surf.bottom, 1000.0)
-        FilmLink(upper_cuboid.surf.middel, env, 10.0)
-        FilmLink(upper_cuboid.surf.top, env, 10.0)
+        env = BoundaryNode(temperature=20.0, name='environment')
+        HeatSource(lower_cuboid.surface.bottom, 1000.0)
+        FilmLink(lower_cuboid.surface.middel, env, 10.0)
+        FilmLink(lower_cuboid.surface.top, upper_cuboid.surface.bottom, 1000.0)
+        FilmLink(upper_cuboid.surface.middel, env, 10.0)
+        FilmLink(upper_cuboid.surface.top, env, 10.0)
 
     net = Network(model)
 
@@ -428,10 +428,10 @@ def test_two_connected_parts(mor_dof):
     ref_time = ansys_res['Time']
     ref_bottom = ansys_res['Bottom']
 
-    res = net.sim([0.0, ref_time[-1]], method='LSODA')
-    sim_bottom = res[lower_cuboid.surf.bottom].temp(ref_time)
+    res = net.simulate([0.0, ref_time[-1]], method='LSODA')
+    sim_bottom = res[lower_cuboid.surface.bottom].temperature(ref_time)
     # Mean dock temperature
-    # print(f"{mor_dof=}")
+    # print(f"{reduced_degrees_of_freedom=}")
     # print(f"{abs(ref_bottom-sim_bottom)=}")
     assert allclose(ref_bottom, sim_bottom, rtol=0, atol=2.0)
 
@@ -471,28 +471,28 @@ def test_connected_parts_with_film_between_unequal_surfaces(mor_dof):
     with Model() as fem_model:
         inner_tube = FEPart(
             mesh=inner_mesh,
-            matl=test_steel,
-            init_temp=init_temp,
-            mor_dof=mor_dof,
+            material=test_steel,
+            initial_temperature=init_temp,
+            reduced_degrees_of_freedom=mor_dof,
             name='inner_tube',
         )
         outer_tube = FEPart(
             mesh=outer_mesh,
-            matl=test_steel,
-            init_temp=init_temp,
-            mor_dof=mor_dof,
+            material=test_steel,
+            initial_temperature=init_temp,
+            reduced_degrees_of_freedom=mor_dof,
             name='outer_tube',
         )
-        env = BoundNode(temp=init_temp, posn=(0.0, 0.13, 0.025), name='environment')
-        FilmLink(inner_tube.surf.outer, outer_tube.surf.inner, gap_film)
-        FilmLink(outer_tube.surf.outer, env, outer_film)
-        HeatSource(inner_tube.surf.inner, 250.0)
+        env = BoundaryNode(temperature=init_temp, position=(0.0, 0.13, 0.025), name='environment')
+        FilmLink(inner_tube.surface.outer, outer_tube.surface.inner, gap_film)
+        FilmLink(outer_tube.surface.outer, env, outer_film)
+        HeatSource(inner_tube.surface.inner, 250.0)
     # fem_model.plot().show()
     net = Network(fem_model)
     # net.plot().show()
-    res = net.sim((0.0, 1.5 * 60 * 60), method='RK45')
-    outer_tube_outer_temps = res[outer_tube.surf.outer].temp(time=ref_times)
-    # print(f"{mor_dof=}")
+    res = net.simulate((0.0, 1.5 * 60 * 60), method='RK45')
+    outer_tube_outer_temps = res[outer_tube.surface.outer].temperature(time=ref_times)
+    # print(f"{reduced_degrees_of_freedom=}")
     print("dtemp_max: ", max(abs(ref_outer_tube_outer - outer_tube_outer_temps)))
     assert allclose(ref_outer_tube_outer, outer_tube_outer_temps, rtol=0.0, atol=3.5)
     num_temps = len(ref_outer_tube_outer)
@@ -504,12 +504,12 @@ def test_connected_parts_with_film_between_unequal_surfaces(mor_dof):
     )
     # On two outer locations at middle of outer surface
     outer_tube_outer_temps = (
-        res[outer_tube].temp(time=ref_times, lctn=[(0.0, 0.1, 0.025)]).T[0]
+        res[outer_tube].temperature(time=ref_times, location=[(0.0, 0.1, 0.025)]).T[0]
     )
     print("dtemp_max: ", max(abs(ref_outer_tube_outer - outer_tube_outer_temps)))
     assert allclose(ref_outer_tube_outer, outer_tube_outer_temps, rtol=0.0, atol=0.6)
     outer_tube_outer_temps = (
-        res[outer_tube].temp(time=ref_times, lctn=[(0.1, 0.0, 0.025)]).T[0]
+        res[outer_tube].temperature(time=ref_times, location=[(0.1, 0.0, 0.025)]).T[0]
     )
     print("dtemp_max: ", max(abs(ref_outer_tube_outer - outer_tube_outer_temps)))
     assert allclose(ref_outer_tube_outer, outer_tube_outer_temps, rtol=0.0, atol=0.3)
@@ -545,38 +545,38 @@ def test_connected_parts_with_unequal_heat_sources_on_connected_surfaces(mor_dof
     init_temp = 20.0
     gap_film = 500.0
     outer_film = 50.0
-    steel = Solid(condy=25.0, dens=8000.0, spec_heat=500.0)
+    steel = Solid(conductivity=25.0, density=8000.0, specific_heat=500.0)
     with Model() as fem_model:
         inner_tube = FEPart(
             mesh=inner_mesh,
-            matl=steel,
-            init_temp=init_temp,
-            mor_dof=mor_dof,
+            material=steel,
+            initial_temperature=init_temp,
+            reduced_degrees_of_freedom=mor_dof,
             name='inner_tube',
         )
         outer_tube = FEPart(
             mesh=outer_mesh,
-            matl=steel,
-            init_temp=init_temp,
-            mor_dof=mor_dof,
+            material=steel,
+            initial_temperature=init_temp,
+            reduced_degrees_of_freedom=mor_dof,
             name='outer_tube',
         )
-        env = BoundNode(
-            temp=init_temp,
-            posn=(0.0, 0.13, 0.025),
+        env = BoundaryNode(
+            temperature=init_temp,
+            position=(0.0, 0.13, 0.025),
             name='environment',
         )
-        FilmLink(inner_tube.surf.outer, outer_tube.surf.inner, gap_film)
-        FilmLink(outer_tube.surf.outer, env, outer_film)
-        FilmLink(inner_tube.surf.inner, env, outer_film)
-        HeatSource(inner_tube.surf.outer, 150.0)
-        HeatSource(outer_tube.surf.inner, 250.0)
+        FilmLink(inner_tube.surface.outer, outer_tube.surface.inner, gap_film)
+        FilmLink(outer_tube.surface.outer, env, outer_film)
+        FilmLink(inner_tube.surface.inner, env, outer_film)
+        HeatSource(inner_tube.surface.outer, 150.0)
+        HeatSource(outer_tube.surface.inner, 250.0)
     # fem_model.plot().show()
     net = Network(fem_model)
     # net.plot().show()
-    res = net.sim((0.0, 3.0 * 60 * 60))
-    outer_tube_outer_temps = res[outer_tube.surf.outer].temp(time=ref_times)
-    # print(f"{mor_dof=}")
+    res = net.simulate((0.0, 3.0 * 60 * 60))
+    outer_tube_outer_temps = res[outer_tube.surface.outer].temperature(time=ref_times)
+    # print(f"{reduced_degrees_of_freedom=}")
     # print(f"{ref_outer_tube_outer=}, \n{outer_tube_outer_temps=}")
     # print("dtemp_max: ", max(abs(ref_outer_tube_outer-outer_tube_outer_temps)))
     num_temps = len(ref_outer_tube_outer)
@@ -597,10 +597,10 @@ def test_part_with_temp_dependent_condy():
     """
 
     class Rod:
-        lgth = 1.0
-        condy = array([[0.0, 5.0], [0.1, 0.5]])
-        dens = 1.0
-        spec_heat = 2.0
+        length = 1.0
+        conductivity = array([[0.0, 5.0], [0.1, 0.5]])
+        density = 1.0
+        specific_heat = 2.0
         initial_temp = 1.0
         heat_flux = 1.0  # On left end x = 0.
         border_temp = 0.0  # On right end x = 1.
@@ -618,26 +618,26 @@ def test_part_with_temp_dependent_condy():
 
     cuboid_mesh = Mesh.read('rod_1x.05x.05.med')  # With vertex at x = .3
     test_matl = Solid(
-        condy=Rod.condy,
-        dens=Rod.dens,
-        spec_heat=Rod.spec_heat,
+        conductivity=Rod.conductivity,
+        density=Rod.density,
+        specific_heat=Rod.specific_heat,
     )
     with Model() as model:
         cuboid = FEPart(
             mesh=cuboid_mesh,
-            matl=test_matl,
-            init_temp=Rod.initial_temp,
-            temp_dependent=True,
+            material=test_matl,
+            initial_temperature=Rod.initial_temp,
+            temperature_dependent=True,
             name='rod',
         )
-        env = BoundNode(temp=Rod.border_temp)
-        FluxSource(cuboid.surf.left, flux=Rod.heat_flux)
-        FilmLink(cuboid.surf.right, env, 1.0e3)
-    result = Network(model).sim(time_span=(ref_times[0], ref_times[-1]), method='LSODA')
-    temps = result[cuboid].temp(ref_times, Rod.result_lctns).ravel()
+        env = BoundaryNode(temperature=Rod.border_temp)
+        FluxSource(cuboid.surface.left, flux=Rod.heat_flux)
+        FilmLink(cuboid.surface.right, env, 1.0e3)
+    result = Network(model).simulate(time_span=(ref_times[0], ref_times[-1]), method='LSODA')
+    temps = result[cuboid].temperature(ref_times, Rod.result_lctns).ravel()
     # print(f"{ref_temps=}")
-    # print(f"{temps=}")
-    # print(f"{temps-ref_temps=}")
+    # print(f"{temperatures=}")
+    # print(f"{temperatures-ref_temps=}")
     assert allclose(ref_temps, temps, rtol=0, atol=0.005)
 
 
@@ -649,10 +649,10 @@ def test_part_with_temp_dependent_dens():
     """
 
     class Rod:
-        lgth = 1.0
-        condy = 0.2
-        dens = array([[0.0, 5.0], [1.0, 0.5]])
-        spec_heat = 2.0
+        length = 1.0
+        conductivity = 0.2
+        density = array([[0.0, 5.0], [1.0, 0.5]])
+        specific_heat = 2.0
         initial_temp = 1.0
         heat_flux = 1.0  # On left end x = 0.
         border_temp = 0.0  # On right end x = 1.
@@ -668,26 +668,26 @@ def test_part_with_temp_dependent_dens():
 
     cuboid_mesh = Mesh.read('rod_1x.05x.05.med')  # With vertex at x = .3
     test_matl = Solid(
-        condy=Rod.condy,
-        dens=Rod.dens,
-        spec_heat=Rod.spec_heat,
+        conductivity=Rod.conductivity,
+        density=Rod.density,
+        specific_heat=Rod.specific_heat,
     )
     with Model() as model:
         cuboid = FEPart(
             mesh=cuboid_mesh,
-            matl=test_matl,
-            init_temp=Rod.initial_temp,
-            temp_dependent=True,
+            material=test_matl,
+            initial_temperature=Rod.initial_temp,
+            temperature_dependent=True,
             name='rod',
         )
-        env = BoundNode(temp=Rod.border_temp)
-        FluxSource(cuboid.surf.left, flux=Rod.heat_flux)
-        FilmLink(cuboid.surf.right, env, 1.0e3)
-    result = Network(model).sim(time_span=(ref_times[0], ref_times[-1]), method='LSODA')
-    temps = result[cuboid].temp(ref_times, Rod.result_lctns).ravel()
+        env = BoundaryNode(temperature=Rod.border_temp)
+        FluxSource(cuboid.surface.left, flux=Rod.heat_flux)
+        FilmLink(cuboid.surface.right, env, 1.0e3)
+    result = Network(model).simulate(time_span=(ref_times[0], ref_times[-1]), method='LSODA')
+    temps = result[cuboid].temperature(ref_times, Rod.result_lctns).ravel()
     # print(f"{ref_temps=}")
-    # print(f"{temps=}")
-    # print(f"{temps-ref_temps=}")
+    # print(f"{temperatures=}")
+    # print(f"{temperatures-ref_temps=}")
     assert allclose(ref_temps, temps, rtol=0, atol=0.02)
 
 

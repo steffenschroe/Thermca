@@ -13,8 +13,8 @@ from numpy import (
 from scipy.sparse import diags
 from scipy.sparse.linalg import spsolve
 
-from thermca.lpm.asm import Asm
-from thermca.lpm.asm import Surf
+from thermca.lpm.asm import Assembly
+from thermca.lpm.asm import Surface
 from thermca.materials import Solid
 from thermca.lpm.lp_construction import assemble, resolve_body_materials
 from thermca._utils.sparse import to_csr_data_idxs
@@ -42,7 +42,7 @@ class LPSystem:
 
     def __init__(
         self,
-        asm: Asm,
+        asm: Assembly,
         init_temp: float,
         matl: Solid | Mapping[str, Solid] | Sequence[Solid],
         temp_dependent,
@@ -147,8 +147,8 @@ class LPSystem:
                 self._uniform_temp_rows[virtual] = self.Lx_base_coo.col[virtual]
                 self.update_material_properties(full(self.dof, self.init_temp))
             else:
-                self.L.data *= material.condy_interp(self.init_temp)
-                self.M_diag = material.vol_capy_interp(self.init_temp) * self.Mx_diag
+                self.L.data *= material.interpolate_conductivity(self.init_temp)
+                self.M_diag = material.interpolate_volumetric_capacity(self.init_temp) * self.Mx_diag
             return
 
         interface_data = []
@@ -177,10 +177,10 @@ class LPSystem:
             self._prepare_material_updates(geometry, interface_data, materials, node_matls)
             self.update_material_properties(full(self.dof, self.init_temp))
         else:
-            capacities = array([m.vol_capy_interp(self.init_temp) for m in materials])
+            capacities = array([m.interpolate_volumetric_capacity(self.init_temp) for m in materials])
             self.M_diag = capacities[node_matls] * self.Mx_diag
             conductivities = array([
-                full(3, m.condy_interp(self.init_temp))
+                full(3, m.interpolate_conductivity(self.init_temp))
                 if m._orthotropic_condy is None else m._orthotropic_condy
                 for m in materials
             ]).T
@@ -227,9 +227,9 @@ class LPSystem:
         # interpolation methods on the update path even if their tables are scalar.
         conductivity_updates = [
             None
-            if getattr(m.condy_interp, '__func__', None) is Solid.condy_interp
+            if getattr(m.interpolate_conductivity, '__func__', None) is Solid.interpolate_conductivity
             and m._condy.shape[1] == 1
-            else m.condy_interp
+            else m.interpolate_conductivity
             for m in materials
         ]
         for material, nodes, edges, condy_interp in zip(
@@ -240,9 +240,9 @@ class LPSystem:
                 (material, nodes, getattr(check, '__func__', None) is not Solid.check_limits)
             )
             volumes = self.Mx_diag[nodes]
-            capacity = material.vol_capy_interp
+            capacity = material.interpolate_volumetric_capacity
             if (
-                getattr(capacity, '__func__', None) is Solid.vol_capy_interp
+                getattr(capacity, '__func__', None) is Solid.interpolate_volumetric_capacity
                 and material._vol_capy.size == 1
             ):
                 self.M_diag[nodes] = capacity(self.init_temp) * volumes
@@ -250,7 +250,7 @@ class LPSystem:
                 self._capacity_updates.append((capacity, nodes, volumes))
 
             if condy_interp is None:
-                self.L.data[offsets[edges]] = material.condy_interp(self.init_temp) * ratios[edges]
+                self.L.data[offsets[edges]] = material.interpolate_conductivity(self.init_temp) * ratios[edges]
             elif edges.size:
                 self._conductivity_updates.append(
                     (condy_interp, rows[edges], columns[edges], offsets[edges], ratios[edges])
@@ -260,9 +260,9 @@ class LPSystem:
         for _, mat0, mat1, rows, cols, forward, reverse, half0, half1 in interface_data:
             interp0, interp1 = conductivity_updates[mat0], conductivity_updates[mat1]
             if interp0 is None:
-                half0 = half0 * materials[mat0].condy_interp(self.init_temp)
+                half0 = half0 * materials[mat0].interpolate_conductivity(self.init_temp)
             if interp1 is None:
-                half1 = half1 * materials[mat1].condy_interp(self.init_temp)
+                half1 = half1 * materials[mat1].interpolate_conductivity(self.init_temp)
             if interp0 is None and interp1 is None:
                 cond = series_conductance(half0, half1)
                 self.L.data[forward] -= cond
@@ -293,8 +293,8 @@ class LPSystem:
             material.check_limits(body_temps)
             edge_temps = (body_temps[self._uniform_temp_rows]
                           + body_temps[self.Lx_base_coo.col]) / 2.0
-            self.L.data[:] = material.condy_interp(edge_temps) * self.Lx_base.data
-            self.M_diag = material.vol_capy_interp(body_temps) * self.Mx_diag
+            self.L.data[:] = material.interpolate_conductivity(edge_temps) * self.Lx_base.data
+            self.M_diag = material.interpolate_volumetric_capacity(body_temps) * self.Mx_diag
             self._set_body_diagonal()
             return
 
@@ -487,7 +487,7 @@ class StaticResult:
     marg_flows: ndarray
     flat_bcs: tuple
 
-    def __getitem__(self, elem: Union[Surf, LPSystem]) -> ResultProcessing:
+    def __getitem__(self, elem: Union[Surface, LPSystem]) -> ResultProcessing:
         return ResultProcessing(
             self.lp_sys,
             self.temps,
@@ -508,7 +508,7 @@ class ResultProcessing:
     lp_sys: LPSystem
     temps: ndarray
     res_marg_flows: ndarray
-    elem: Union[Surf, LPSystem]
+    elem: Union[Surface, LPSystem]
 
     def temp(self):
         """Temperature of part element

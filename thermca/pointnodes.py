@@ -19,28 +19,28 @@ class Node(ModelElement):
     """Node element with a spatially concentrated capacity
 
     Args:
-        capy: The thermal capacity of the node
-        posn: Origin position with the x, y and z coordinate; The
+        capacity: The thermal capacity of the node
+        position: Origin position with the x, y and z coordinate; The
             x-axis points to the right, the y-axis points up, and the
             z-axis points toward the viewer.
-        init_temp: Initial temperature of the node
+        initial_temperature: Initial temperature of the node
         name: Name of the node
     """
 
-    capy: float
-    init_temp: float = 0.0
-    posn: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    capacity: float
+    initial_temperature: float = 0.0
+    position: tuple[float, float, float] = (0.0, 0.0, 0.0)
     name: str = ''
     _net_dat: NetDat = field(init=False, repr=False)
 
     def __post_init__(self):
         from thermca.parameters import bind
         bind(self)
-        self.init_temp = float(self.init_temp)
-        if not (isfinite(self.capy) and self.capy > 0.0):
-            raise ValueError("'capy' must be finite and greater than zero!")
+        self.initial_temperature = float(self.initial_temperature)
+        if not (isfinite(self.capacity) and self.capacity > 0.0):
+            raise ValueError("'capacity' must be finite and greater than zero!")
         self._net_dat = NetDat(
-            posn=array(self.posn),
+            posn=array(self.position),
             dock_lctn=array([0.0, 0.0, 0.0]),
         )
         self._register()
@@ -50,13 +50,13 @@ class Node(ModelElement):
 
 
 @dataclass
-class BoundNode(ModelElement):
+class BoundaryNode(ModelElement):
     """Node element with bound temperature.
 
     Args:
-        temp: A temperature or a zero-argument callback returning the
+        temperature: A temperature or a zero-argument callback returning the
             current temperature, such as Input.get_value.
-        posn: Origin position with the x, y and z coordinate; The
+        position: Origin position with the x, y and z coordinate; The
             x-axis points to the right, the y-axis points up, and the
             z-axis points toward the viewer.
         name: Name of the node
@@ -66,25 +66,25 @@ class BoundNode(ModelElement):
 
         >>> from thermca import *
         >>> with Model() as model:
-        ...     point_body = Node(capy=1.)
-        ...     temp = Input([[0, 1], [20, 25]])
-        ...     ambient = BoundNode(temp=temp.get_value)
-        ...     link = CondLink(point_body, ambient, cond=1.)
+        ...     point_body = Node(capacity=1.)
+        ...     temperature = Input([[0, 1], [20, 25]])
+        ...     ambient = BoundaryNode(temperature=temperature.get_value)
+        ...     link = ConductanceLink(point_body, ambient, conductance=1.)
     """
 
-    temp: float | BoundTempFunc
-    posn: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    temperature: float | BoundTempFunc
+    position: tuple[float, float, float] = (0.0, 0.0, 0.0)
     name: str = ''
-    init_temp: float = field(init=False, repr=False)
-    capy: float = field(init=False, repr=False)
+    initial_temperature: float = field(init=False, repr=False)
+    capacity: float = field(init=False, repr=False)
     _net_dat: NetDat = field(init=False, repr=False)
 
     def __post_init__(self):
-        if not callable(self.temp):
-            self.init_temp = float(self.temp)
-        self.capy = 0.0
+        if not callable(self.temperature):
+            self.initial_temperature = float(self.temperature)
+        self.capacity = 0.0
         self._net_dat = NetDat(
-            posn=array(self.posn),
+            posn=array(self.position),
             dock_lctn=array([0.0, 0.0, 0.0]),
         )
         self._register()
@@ -94,7 +94,7 @@ class BoundNode(ModelElement):
 
 
 @dataclass
-class StatNode(ModelElement):
+class StationaryNode(ModelElement):
     """Stationary node element
 
     Its time constant is zero, and it stays always in steady state.
@@ -104,23 +104,23 @@ class StatNode(ModelElement):
     step size and thus increase simulation time.
 
     Args:
-        posn: Origin position with the x, y and z coordinate; The
+        position: Origin position with the x, y and z coordinate; The
             x-axis points to the right, the y-axis points up, and the
             z-axis points toward the viewer.
         name: Name of the node
     """
 
-    posn: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    position: tuple[float, float, float] = (0.0, 0.0, 0.0)
     name: str = ''
-    init_temp: float = field(init=False, repr=False)
-    capy: float = field(init=False, repr=False)
+    initial_temperature: float = field(init=False, repr=False)
+    capacity: float = field(init=False, repr=False)
     _net_dat: NetDat = field(init=False, repr=False)
 
     def __post_init__(self):
-        self.capy = 0.0
-        self.init_temp = 0.0
+        self.capacity = 0.0
+        self.initial_temperature = 0.0
         self._net_dat = NetDat(
-            posn=array(self.posn),
+            posn=array(self.position),
             dock_lctn=array([0.0, 0.0, 0.0]),
         )
         self._register()
@@ -130,7 +130,7 @@ class StatNode(ModelElement):
 
 
 @dataclass
-class MatlNode(ModelElement):
+class MaterialNode(ModelElement):
     """Node element with material based capacity
 
     It can be used to define a thermal capacity with material and
@@ -143,29 +143,29 @@ class MatlNode(ModelElement):
     functions for film coefficients.
 
     Args:
-        vol: Volume of the node
-        matl: Material of the node
-        posn: Origin position with the x, y and z coordinate; The
+        volume: Volume of the node
+        material: Material of the node
+        position: Origin position with the x, y and z coordinate; The
             x-axis points to the right, the y-axis points up, and the
             z-axis points toward the viewer.
-        init_temp: Initial temperature of the node
-        temp_dependent: Switch for temperature dependent material behavior
+        initial_temperature: Initial temperature of the node
+        temperature_dependent: Switch for temperature dependent material behavior
         name: Name of the node
     """
 
-    vol: float
-    matl: Material
-    init_temp: float = 0.0
-    posn: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    temp_dependent: bool = field(default=False, kw_only=True)
+    volume: float
+    material: Material
+    initial_temperature: float = 0.0
+    position: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    temperature_dependent: bool = field(default=False, kw_only=True)
     name: str = ''
     _net_dat: NetDat = field(init=False, repr=False)
 
     def __post_init__(self):
-        if not (isfinite(float(self.vol)) and float(self.vol) > 0.0):
-            raise ValueError("'vol' must be finite and greater than zero!")
+        if not (isfinite(float(self.volume)) and float(self.volume) > 0.0):
+            raise ValueError("'volume' must be finite and greater than zero!")
         self._net_dat = NetDat(
-            posn=array(self.posn),
+            posn=array(self.position),
             dock_lctn=array([0.0, 0.0, 0.0]),
         )
         self._register()

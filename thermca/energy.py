@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.integrate import cumulative_trapezoid
 
-from thermca.pointnodes import Node, MatlNode, StatNode
+from thermca.pointnodes import Node, MaterialNode, StationaryNode
 from thermca.links import FlowLink
 from thermca.fem.fe_part import FEPart
 from thermca.lpm.lp_part import LPPart
@@ -46,7 +46,7 @@ def _energy_density(material, temperatures):
     index = np.maximum(0, np.searchsorted(knots, temperatures, side='right') - 1)
     delta = temperatures - knots[index]
     energy = areas[index] + .5 * delta * (
-        capacity[index] + material.vol_capy_interp(temperatures)
+        capacity[index] + material.interpolate_volumetric_capacity(temperatures)
     )
     return energy - energy[0]
 
@@ -58,14 +58,14 @@ class EnergyTracker:
         from thermca.resultdata import _CSRTopology
         from thermca.source import HeatSource, FluxSource
 
-        targets = [src.net_elem for src in net._boundary_elems[HeatSource]]
-        targets.extend(src.surf for src in net._boundary_elems[FluxSource])
+        targets = [src.network_element for src in net._boundary_elems[HeatSource]]
+        targets.extend(src.surface for src in net._boundary_elems[FluxSource])
         links = [link for group in net._link_elems.values() for link in group]
         self.columns = {id(obj): i for i, obj in enumerate(targets + links)}
         self.sources = np.array([net.elem_idx[t][0] for t in targets], dtype=int)
         # Match the CSR orientation of Result[link].heat(), including flows.
-        rows = [net.elem_idx[link.elem0][0] for link in links]
-        cols = [net.elem_idx[link.elem1][0] for link in links]
+        rows = [net.elem_idx[link.element0][0] for link in links]
+        cols = [net.elem_idx[link.element1][0] for link in links]
         self.rows = np.array(rows, dtype=int)
         self.cols = np.array(cols, dtype=int)
         self.offsets = _CSRTopology(net.run_cond).offsets(rows, cols) - 1
@@ -108,7 +108,7 @@ def stored_energy(data, elem):
     from copy import copy
     extended = copy(data)
     extended.times = np.r_[tracker.start, data.times]
-    if isinstance(elem, (Node, MatlNode)):
+    if isinstance(elem, (Node, MaterialNode)):
         index = data.network.elem_idx[elem][0]
         temperatures = np.r_[tracker.initial_nodes[index], data.net_temps[:, index]]
         return _node_energy(data, elem, index, temperatures)[1:]
@@ -117,14 +117,14 @@ def stored_energy(data, elem):
 
 
 def _node_energy(data, elem, index, temperatures):
-    if isinstance(elem, MatlNode) and elem.temp_dependent:
-        return data.network._vol[index] * _energy_density(elem.matl, temperatures)
+    if isinstance(elem, MaterialNode) and elem.temperature_dependent:
+        return data.network._vol[index] * _energy_density(elem.material, temperatures)
     return data.net_capys[0, index] * (temperatures - temperatures[0])
 
 
 def _stored(data, elem):
     net = data.network
-    if isinstance(elem, (Node, MatlNode)):
+    if isinstance(elem, (Node, MaterialNode)):
         index = net.elem_idx[elem][0]
         temperatures = data.net_temps[:, index]
         return _node_energy(data, elem, index, temperatures)
@@ -136,7 +136,7 @@ def _stored(data, elem):
         index = net._lp_parts.index(elem)
         system = net._lp_ios[index].lp_sys
         temperatures = states['lp'][str(index)]
-        if elem.temp_dependent:
+        if elem.temperature_dependent:
             energy = np.zeros_like(data.times)
             for i, material in enumerate(system.energy_materials):
                 nodes = system.energy_material_idxs == i
@@ -145,12 +145,12 @@ def _stored(data, elem):
     else:
         io = net.fe_part_to_io[elem]
         system = io.fe_sys
-        if elem.mor_dof is not None:
+        if elem.reduced_degrees_of_freedom is not None:
             # Project physical capacities into the reduced basis once.
             reduced = states['mor'][str(net._mor_ios.index(io))].reshape(len(data.times), -1)
             return (reduced - reduced[0]) @ (system.M_diag @ np.hstack(io.VT1))
         temperatures = states['ffe'][str(net._ffe_ios.index(io))]
-        if elem.temp_dependent:
+        if elem.temperature_dependent:
             energy = np.zeros_like(data.times)
             # Shared vertices contribute a partial volume from each material.
             for material, nodes, volumes, *_ in system._body_material_data:
@@ -175,19 +175,19 @@ def balance(result, model):
         raise ValueError("Select the simulated model or one of its submodels.")
 
     # Prescribed temperatures are external reservoirs, even inside a component.
-    members = set(model._get_all_elems_of_types((Node, MatlNode, StatNode, LPPart, FEPart)))
-    ports = set(model._get_all_elems_of_types((Node, MatlNode, StatNode)))
+    members = set(model._get_all_elems_of_types((Node, MaterialNode, StationaryNode, LPPart, FEPart)))
+    ports = set(model._get_all_elems_of_types((Node, MaterialNode, StationaryNode)))
     stored = np.zeros_like(data.times)
     for elem in members:
         if isinstance(elem, (LPPart, FEPart)):
-            ports.update(elem.surf)
-        if not isinstance(elem, StatNode):
+            ports.update(elem.surface)
+        if not isinstance(elem, StationaryNode):
             stored += stored_energy(data, elem)
 
     sources = np.zeros_like(data.times)
     for port in ports:
         if data.tracker is None:
-            sources += result[port].heat_src()
+            sources += result[port].heat_source()
         elif id(port) in data.tracker.columns:
             sources += data.tracker.samples[:, data.tracker.columns[id(port)]]
     incoming = np.zeros_like(data.times)
@@ -195,8 +195,8 @@ def balance(result, model):
         for link in links:
             # heat() is positive out of elem0. FlowLink only updates its
             # destination (elem0), so even an internal flow can supply power.
-            first = link.elem0 in ports
-            second = link.elem1 in ports and not isinstance(link, FlowLink)
+            first = link.element0 in ports
+            second = link.element1 in ports and not isinstance(link, FlowLink)
             if first != second:
                 incoming += result[link].energy() * (1 if second else -1)
     if data.tracker is None:

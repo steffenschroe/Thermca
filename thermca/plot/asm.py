@@ -11,13 +11,13 @@ from thermca.plot.primitives import NAME, AXES, EDGE
 
 
 if TYPE_CHECKING:
-    from thermca.lpm.asm import Asm
+    from thermca.lpm.asm import Assembly
 
 SURF = 'surf'
 
 
 def asm_elem(
-        asm: Asm,
+        asm: Assembly,
         conts: Optional[list[tuple]] = None,
         hide: tuple[str, ...] = (pp.AXES, ),
         dpi: float = 95,
@@ -40,8 +40,8 @@ def asm_elem(
             be created
     """
     from thermca.lpm.cube import Cube
-    from thermca.lpm.cyl import Cyl
-    from thermca.lpm.asm import Surf, ForceConts
+    from thermca.lpm.cyl import Cylinder
+    from thermca.lpm.asm import Surface, ForcedContacts
     from thermca.lpm.lp_cube import LPCube
     from thermca.lpm.lp_cyl import LPCyl, LPBase, LPEnd, LPInner, LPOuter
     from thermca.lpm.lp_construction import create_lp_elems
@@ -114,7 +114,7 @@ def asm_elem(
 
 
 def bodies_and_surfs(
-        asm: Asm,
+        asm: Assembly,
         hide,
         dpi,
         color_theme,
@@ -122,7 +122,7 @@ def bodies_and_surfs(
         colored_sfcs: bool = True,
         origin=array([0., 0., 0.]),
 ):
-    from thermca.lpm.asm import Surf, ForceConts
+    from thermca.lpm.asm import Surface, ForcedContacts
     from thermca.lpm.lp_cube import LPCube
     from thermca.lpm.lp_cyl import LPCyl, LPBase, LPEnd, LPInner, LPOuter
     from thermca.lpm.lp_construction import create_lp_elems
@@ -385,57 +385,57 @@ def bodies_and_surfs(
 
 if __name__ == '__main__':
     from thermca.lpm.cube import Cube
-    from thermca.lpm.cyl import Cyl
-    from thermca.lpm.asm import Asm, Surf
+    from thermca.lpm.cyl import Cylinder
+    from thermca.lpm.asm import Assembly, Surface
 
-    with Asm() as test_asm:
+    with Assembly() as test_asm:
         b0 = Cube(
             name='block0',
             width=1.,
-            hgt=1.5,
+            height=1.5,
             depth=2,
-            width_div=2,
-            hgt_div=3,
-            depth_div=4,
+            width_divisions=2,
+            height_divisions=3,
+            depth_divisions=4,
         )
         b1 = Cube(
             name='block1',
-            posn=(1., 0., 0.),
+            position=(1., 0., 0.),
             width=1.,
-            hgt=1.5,
+            height=1.5,
             depth=2,
-            width_div=2,
-            hgt_div=3,
-            depth_div=4,
+            width_divisions=2,
+            height_divisions=3,
+            depth_divisions=4,
         )
-        c0 = Cyl(
+        c0 = Cylinder(
             name='cyl0',
-            posn=(2., 0., 0.),
-            lgth=2.,
-            lgth_div=2,
-            inner_rad=1.,
-            outer_rad=2.,
-            rad_div=2,
+            position=(2., 0., 0.),
+            length=2.,
+            length_divisions=2,
+            inner_radius=1.,
+            outer_radius=2.,
+            radial_divisions=2,
         )
-        c1 = Cyl(
+        c1 = Cylinder(
             name='cyl1',
-            posn=(4., 0., 0.),
-            lgth=2.,
-            lgth_div=2,
-            inner_rad=1.,
-            outer_rad=2.,
-            rad_div=2,
+            position=(4., 0., 0.),
+            length=2.,
+            length_divisions=2,
+            inner_radius=1.,
+            outer_radius=2.,
+            radial_divisions=2,
         )
-        Surf(
+        Surface(
             name='link0',
             faces=[b0.face.left, b0.face.front, b1.face.back]
         )
-        Surf(
+        Surface(
             name='link1',
             faces=[c0.face.outer, c1.face.inner]
         )
 
-        Surf(
+        Surface(
             name='link2',
             faces=[c0.face.base, c1.face.end]
         )

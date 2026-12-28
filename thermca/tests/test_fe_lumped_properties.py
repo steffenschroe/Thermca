@@ -7,7 +7,7 @@ import pytest
 from numpy.testing import assert_allclose
 
 from thermca import (
-    BoundNode,
+    BoundaryNode,
     FEPart,
     FilmLink,
     Mesh,
@@ -37,19 +37,19 @@ def two_bodies(second_surface=(1, 3, 4)):
 
 def test_lumped_conductance_matches_constrained_fe_heat_inputs():
     materials = [
-        Solid(condy=2.0, dens=3.0, spec_heat=4.0),
-        Solid(condy=5.0, dens=6.0, spec_heat=7.0),
+        Solid(conductivity=2.0, density=3.0, specific_heat=4.0),
+        Solid(conductivity=5.0, density=6.0, specific_heat=7.0),
     ]
     with Model() as model:
         part = FEPart(two_bodies(), materials)
-        FilmLink(part.surf.bottom, BoundNode(10.0), film=1.0)
+        FilmLink(part.surface.bottom, BoundaryNode(10.0), film=1.0)
     system = Network(model).fe_part_to_io[part].fe_sys
     conductance = system.lump_cond_matrix
     assert_allclose(part.lumped_conductance(), conductance)
     assert_allclose(conductance, conductance.T)
     assert_allclose(conductance.sum(axis=1), 0.0, atol=1e-12)
     assert_allclose(system.lump_body_capys, [2.0, 7.0])
-    assert_allclose([body.capy() for body in part.body], system.lump_body_capys)
+    assert_allclose([body.capacity() for body in part.body], system.lump_body_capys)
     assert_allclose(system.lump_body_capys.sum(), system.lump_capy)
 
     # Both unit tetrahedra have equal nodal volume weights. Each triangular
@@ -72,8 +72,8 @@ def test_lumped_conductance_matches_constrained_fe_heat_inputs():
 
 def test_body_capacities_count_only_each_bodys_volume_at_shared_nodes():
     materials = [
-        Solid(condy=1.0, dens=1.0, spec_heat=[[0.0, 100.0], [1.0, 3.0]]),
-        Solid(condy=2.0, dens=2.0, spec_heat=4.0),
+        Solid(conductivity=1.0, density=1.0, specific_heat=[[0.0, 100.0], [1.0, 3.0]]),
+        Solid(conductivity=2.0, density=2.0, specific_heat=4.0),
     ]
     mesh = two_bodies()
     system = FESystem(
@@ -103,12 +103,12 @@ def test_lumped_conductance_rejects_undefined_reductions(
     second_surface, conductivity, message
 ):
     materials = [
-        Solid(condy=1.0, dens=1.0, spec_heat=1.0),
-        Solid(condy=conductivity, dens=1.0, spec_heat=1.0),
+        Solid(conductivity=1.0, density=1.0, specific_heat=1.0),
+        Solid(conductivity=conductivity, density=1.0, specific_heat=1.0),
     ]
     with Model() as model:
         part = FEPart(two_bodies(second_surface), materials)
-        FilmLink(part.surf.bottom, BoundNode(10.), film=1.)
+        FilmLink(part.surface.bottom, BoundaryNode(10.), film=1.)
     with pytest.raises(ValueError, match=message):
         part.lumped_conductance()
     from thermca.plot.result import _get_fe_part_dat
@@ -125,40 +125,40 @@ def test_static_condensation_plot_draws_body_capacities_and_floating_links(
     monkeypatch, mor_dof
 ):
     materials = [
-        Solid(condy=2.0, dens=3.0, spec_heat=4.0),
-        Solid(condy=5.0, dens=6.0, spec_heat=7.0),
+        Solid(conductivity=2.0, density=3.0, specific_heat=4.0),
+        Solid(conductivity=5.0, density=6.0, specific_heat=7.0),
     ]
     with Model() as model:
         part = FEPart(
             two_bodies(),
             materials,
-            posn=(2.0, 3.0, 4.0),
-            mor_dof=mor_dof,
+            position=(2.0, 3.0, 4.0),
+            reduced_degrees_of_freedom=mor_dof,
         )
-        FilmLink(part.surf.bottom, BoundNode(10.0), film=1.0)
-        FilmLink(part.surf.top, BoundNode(20.0), film=1.0)
+        FilmLink(part.surface.bottom, BoundaryNode(10.0), film=1.0)
+        FilmLink(part.surface.top, BoundaryNode(20.0), film=1.0)
     net = Network(model)
-    result = net.sim((0.0, 0.2), progress_bar=False)
+    result = net.simulate((0.0, 0.2), progress_bar=False)
     spheres, lines, cylinders = Mock(), Mock(), Mock()
     monkeypatch.setattr(pp, 'glowing_scaled_spheres', spheres)
     monkeypatch.setattr(pp, 'lines', lines)
     monkeypatch.setattr(pp, 'colored_cond_cylinders', cylinders)
     plotter = Mock()
     assert (
-        result.plot(draw_elements=False, colored_sfcs=True, plotter=plotter) is plotter
+        result.plot(draw_elements=False, colored_surfaces=True, plotter=plotter) is plotter
     )
 
-    centroids = np.array([[0.25, 0.25, -0.25], [0.25, 0.25, 0.25]]) + part.posn
-    positions, radii, temperatures = spheres.call_args.args[:3]
+    centroids = np.array([[0.25, 0.25, -0.25], [0.25, 0.25, 0.25]]) + part.position
+    positions, radii, temps = spheres.call_args.args[:3]
     assert_allclose(positions, centroids)
     assert_allclose((radii / radii[0]) ** 2, [1.0, 7.0 / 2.0])
     points = part._body_mesh.points
-    nodal_temps = result[part].temp(lctn=points)[-1]
+    nodal_temps = result[part].temperature(location=points)[-1]
     expected_temps = [
         nodal_temps[:4].mean(),
         nodal_temps[1:].mean(),
     ]
-    assert_allclose(temperatures, expected_temps)
+    assert_allclose(temps, expected_temps)
 
     matrix = net.fe_part_to_io[part].fe_sys.lump_cond_matrix
     # Each surface is a face of only one tetrahedron, even though it shares
@@ -194,7 +194,7 @@ def test_static_condensation_plot_draws_body_capacities_and_floating_links(
     with monkeypatch.context() as context:
         hidden_lines = Mock()
         context.setattr(pp, 'lines', hidden_lines)
-        result.plot(draw_elements=False, hide=(pp.CONN,), plotter=plotter,
+        result.plot(draw_elements=False, hide=(pp.CONNECTION,), plotter=plotter,
                     time_scale_type=POINT_IN_TIME)
         hidden_lines.assert_not_called()
         temps = np.r_[result._data.net_temps[-1], spheres.call_args.args[2]]

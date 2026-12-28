@@ -5,10 +5,10 @@ from collections.abc import Mapping, Sequence
 from numpy import arange, int64, array, hstack, zeros, repeat, add
 from scipy.sparse import diags, dok_matrix
 
-from thermca.lpm.asm import Asm, Body, ForceConts
+from thermca.lpm.asm import Assembly, Body, ForcedContacts
 from thermca.lpm.cube import Cube, Left, Right, Btm, Top, Back, Front
-from thermca.lpm.cyl import Cyl, Base, End, Inner, Outer
-from thermca.lpm.asm import Surf
+from thermca.lpm.cyl import Cylinder, Base, End, Inner, Outer
+from thermca.lpm.asm import Surface
 from thermca.lpm.lp_cube import LPCube
 from thermca.lpm.lp_cyl import LPCyl
 from thermca.lpm.lp_link_surf import LPLinkSurf
@@ -24,14 +24,14 @@ Z = 2
 
 def resolve_body_materials(asm, matl):
     """Return named bodies and materials in the geometry order used by assemble."""
-    elems = asm._get_all_elems_of_type(Cube) + asm._get_all_elems_of_type(Cyl)
+    elems = asm._get_all_elems_of_type(Cube) + asm._get_all_elems_of_type(Cylinder)
     owners = {id(elem): None for elem in elems}
     bodies = {}
     for body in asm._get_all_elems_of_type(Body):
         if body.name in bodies:
             raise ValueError(f"Duplicate Body name {body.name!r}.")
         bodies[body.name] = body
-        for elem in body.elems:
+        for elem in body.elements:
             elem_id = id(elem)
             if elem_id not in owners:
                 raise ValueError(f"Body {body.name!r} contains an element outside the assembly.")
@@ -44,7 +44,7 @@ def resolve_body_materials(asm, matl):
     if not isinstance(matl, (Mapping, Sequence)):
         raise TypeError("Expected a Solid or a sequence or mapping of Solid materials.")
     if not bodies or None in owners.values():
-        raise ValueError("Assign every Cube and Cyl to a Body when specifying per-body materials.")
+        raise ValueError("Assign every Cube and Cylinder to a Body when specifying per-body materials.")
     if isinstance(matl, Mapping):
         missing = bodies.keys() - matl.keys()
         extra = matl.keys() - bodies.keys()
@@ -66,7 +66,7 @@ def resolve_body_materials(asm, matl):
 def faces_to_lp_faces(
     faces,
     blocks: list[Cube],
-    cyls: list[Cyl],
+    cyls: list[Cylinder],
     lp_blocks: list[LPCube],
     lp_cyls: list[LPCyl],
 ):
@@ -80,7 +80,7 @@ def faces_to_lp_faces(
         match face.body:
             case Cube():
                 lp_body = lp_blocks[blocks.index(face.body)]
-            case Cyl():
+            case Cylinder():
                 lp_body = lp_cyls[cyls.index(face.body)]
         match face:
             case Left():
@@ -110,9 +110,9 @@ def create_lp_elems(asm):
     """Create lumped parameter elements from geometry elements"""
 
     blocks = asm._get_all_elems_of_type(Cube)
-    cyls = asm._get_all_elems_of_type(Cyl)
-    link_surfs = asm._get_all_elems_of_type(Surf)
-    force_conts_list = asm._get_all_elems_of_type(ForceConts)
+    cyls = asm._get_all_elems_of_type(Cylinder)
+    link_surfs = asm._get_all_elems_of_type(Surface)
+    force_conts_list = asm._get_all_elems_of_type(ForcedContacts)
 
     lp_blocks = [LPCube.from_cube(block) for block in blocks]
     lp_cyls = [LPCyl.from_cyl(cyl) for cyl in cyls]
@@ -338,7 +338,7 @@ def add_force_cont_pairs_to_grouped_conts(
     return block_block_conts, cyl_cyl_conts, block_cyl_conts
 
 
-def assemble(asm: Asm, *, elem_material_idxs=None):
+def assemble(asm: Assembly, *, elem_material_idxs=None):
     """Assemble geometry and, when requested, return material and interface indices."""
 
     lp_blocks, lp_cyls, lp_link_surfs, force_cont_pairs = create_lp_elems(asm)

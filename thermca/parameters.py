@@ -92,8 +92,8 @@ def bind(element):
     # Retain expressions separately so repeated solves never compound changes.
     for field, value in list(vars(element).items()):
         if isinstance(value, Expression):
-            if field not in ('init_temp', 'capy', 'vol', 'temp', 'heat', 'flux',
-                             'cond', 'film', 'vol_flow', 'mor_ref_temp'):
+            if field not in ('initial_temperature', 'capacity', 'volume', 'temperature', 'heat', 'flux',
+                             'conductance', 'film', 'volume_flow', 'reduction_reference_temperature'):
                 raise ValueError(f"Unsupported parameter field {field}.")
             element.__dict__.setdefault('_bindings', {})[field] = value
             setattr(element, field, evaluate(value, {}, field))
@@ -101,7 +101,7 @@ def bind(element):
 
 def evaluate(expression, overrides, field):
     value = float(expression.evaluate(overrides))
-    if not isfinite(value) or (field in ('capy', 'vol', 'vol_flow') and value <= 0):
+    if not isfinite(value) or (field in ('capacity', 'volume', 'volume_flow') and value <= 0):
         raise ValueError(f"Invalid parameter expression for {field}.")
     return value
 
@@ -132,7 +132,7 @@ class Parameters(dict):
 
 def variant(model, parameters):
     from thermca.input import Input
-    from thermca.pointnodes import BoundNode
+    from thermca.pointnodes import BoundaryNode
 
     available = model.parameters
     overrides = {}
@@ -152,8 +152,8 @@ def variant(model, parameters):
         for field, expression in getattr(element, '_bindings', {}).items():
             value = evaluate(expression, overrides, field)
             setattr(element, field, value)
-            if isinstance(element, BoundNode) and field == 'temp':
-                element.init_temp = value
+            if isinstance(element, BoundaryNode) and field == 'temperature':
+                element.initial_temperature = value
 
     # Keep only model and element aliases, never the entire deepcopy memo.
     aliases = {}

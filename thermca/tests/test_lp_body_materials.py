@@ -6,7 +6,7 @@ import pytest
 from numpy import array, exp
 from numpy.testing import assert_allclose, assert_array_equal
 
-from thermca import Asm, Body, BoundNode, Cube, Cyl, FilmLink, LPPart, Model, Network, Solid, Surf
+from thermca import Assembly, Body, BoundaryNode, Cube, Cylinder, FilmLink, LPPart, Model, Network, Solid, Surface
 from thermca.lpm.lp_system import LPSystem
 from thermca.static_bcs import FilmBC, TempBC
 
@@ -14,24 +14,24 @@ from thermca.static_bcs import FilmBC, TempBC
 def test_stationary_heat_through_cube_and_cylinder_groups():
     radius = 0.4
     area = pi * radius**2
-    with Asm() as asm:
+    with Assembly() as asm:
         first = Cube()
-        middle = Cube(posn=(1., 0., 0.))
+        middle = Cube(position=(1., 0., 0.))
         Body('middle', [middle])
-        last = Cyl(posn=(2., 0.5, 0.5), outer_rad=radius)
+        last = Cylinder(position=(2., 0.5, 0.5), outer_radius=radius)
         Body('ends', [first, last])
-        left = Surf('left', [first.face.left])
-        right = Surf('right', [last.face.end])
+        left = Surface('left', [first.face.left])
+        right = Surface('right', [last.face.end])
 
-    ends = Solid(condy=2., dens=2., spec_heat=3.)
-    middle = Solid(orthotropic_condy=[4., 8., 16.], dens=1., spec_heat=5.)
+    ends = Solid(conductivity=2., density=2., specific_heat=3.)
+    middle = Solid(orthotropic_conductivity=[4., 8., 16.], density=1., specific_heat=5.)
     matls = {'middle': middle, 'ends': ends}
     with Model():
         part = LPPart(asm, matls)
-    assert part.body.ends.matl is ends
-    assert part.body.middle.matl is middle
-    assert part.body.ends.vol() == pytest.approx(1. + area)
-    assert part.vol() == pytest.approx(2. + area)
+    assert part.body.ends.material is ends
+    assert part.body.middle.material is middle
+    assert part.body.ends.volume() == pytest.approx(1. + area)
+    assert part.volume() == pytest.approx(2. + area)
 
     system = LPSystem(asm, 0., matls, False)
     assert_allclose(system.M_diag, [6., 5., 6. * area])
@@ -43,29 +43,29 @@ def test_stationary_heat_through_cube_and_cylinder_groups():
 
 
 def test_nested_assembly_rejection_preserves_outer_context():
-    outer, inner = Asm(), Asm()
+    outer, inner = Assembly(), Assembly()
     with outer:
         for nested in (inner, outer):
             with pytest.raises(RuntimeError, match="Nested assembly"), nested:
                 pass
         cube = Cube()
     with inner:
-        cylinder = Cyl()
+        cylinder = Cylinder()
     assert cube in outer
     assert cylinder in inner
     assert cylinder not in outer
 
 
 def test_stationary_film_and_fixed_temperature_across_insulated_interface():
-    with Asm() as asm:
+    with Assembly() as asm:
         left = Cube()
-        right = Cube(posn=(1., 0., 0.))
+        right = Cube(position=(1., 0., 0.))
         Body('left', [left])
         Body('right', [right])
-        hot = Surf('hot', [left.face.left])
-        exposed = Surf('exposed', [right.face.top])
-    materials = [Solid(condy=1., dens=1., spec_heat=1.),
-                 Solid(orthotropic_condy=[0., 1., 1.], dens=1., spec_heat=1.)]
+        hot = Surface('hot', [left.face.left])
+        exposed = Surface('exposed', [right.face.top])
+    materials = [Solid(conductivity=1., density=1., specific_heat=1.),
+                 Solid(orthotropic_conductivity=[0., 1., 1.], density=1., specific_heat=1.)]
     system = LPSystem(asm, 0., materials, False)
     # The x-interface insulates the cubes. Each reaches its own boundary temperature.
     result = system.solve([TempBC(hot, 10.), FilmBC(exposed, 1., 2.)])
@@ -73,16 +73,16 @@ def test_stationary_film_and_fixed_temperature_across_insulated_interface():
 
 
 def test_temperature_dependent_interface_and_surface_margins():
-    with Asm() as asm:
+    with Assembly() as asm:
         left = Cube()
-        right = Cube(posn=(1., 0., 0.))
+        right = Cube(position=(1., 0., 0.))
         Body('left', [left])
         Body('right', [right])
-        Surf('ends', [left.face.left, right.face.right])
+        Surface('ends', [left.face.left, right.face.right])
 
     matls = [
-        Solid(condy=[[0., 100.], [0., 4.]], dens=1., spec_heat=2.),
-        Solid(condy=[[0., 100.], [2., 6.]], dens=2., spec_heat=[[0., 100.], [1., 3.]]),
+        Solid(conductivity=[[0., 100.], [0., 4.]], density=1., specific_heat=2.),
+        Solid(conductivity=[[0., 100.], [2., 6.]], density=2., specific_heat=[[0., 100.], [1., 3.]]),
     ]
     system = LPSystem(asm, 0., matls, True)
     assert system.L[0, 1] == 0.
@@ -101,19 +101,19 @@ def test_temperature_dependent_interface_and_surface_margins():
 
 
 def test_updates_keep_constant_terms_and_refresh_variable_properties():
-    with Asm() as asm:
+    with Assembly() as asm:
         left = Cube()
-        middle = Cube(posn=(1., 0., 0.))
-        right = Cube(posn=(2., 0., 0.))
+        middle = Cube(position=(1., 0., 0.))
+        right = Cube(position=(2., 0., 0.))
         Body('left', [left])
         Body('middle', [middle])
         Body('right', [right])
-        Surf('ends', [left.face.left, right.face.right])
+        Surface('ends', [left.face.left, right.face.right])
 
     materials = [
-        Solid(condy=2., dens=1., spec_heat=[[0., 100.], [1., 3.]]),
-        Solid(condy=4., dens=1., spec_heat=5.),
-        Solid(condy=[[0., 100.], [0., 10.]], dens=1., spec_heat=2.),
+        Solid(conductivity=2., density=1., specific_heat=[[0., 100.], [1., 3.]]),
+        Solid(conductivity=4., density=1., specific_heat=5.),
+        Solid(conductivity=[[0., 100.], [0., 10.]], density=1., specific_heat=2.),
     ]
     system = LPSystem(asm, 0., materials, True)
     for temp in (20., 80., 20.):
@@ -138,47 +138,47 @@ def test_updates_keep_constant_terms_and_refresh_variable_properties():
 
 @pytest.mark.parametrize('temp_dependent', [False, True])
 def test_transient_part_with_zero_conductivity_body(temp_dependent):
-    with Asm() as asm:
+    with Assembly() as asm:
         left = Cube()
-        right = Cube(posn=(1., 0., 0.))
+        right = Cube(position=(1., 0., 0.))
         Body('left', [left])
         Body('right', [right])
-        Surf('cold', [left.face.left])
-        Surf('hot', [right.face.right])
+        Surface('cold', [left.face.left])
+        Surface('hot', [right.face.right])
 
     matls = [
-        Solid(condy=0., dens=1., spec_heat=2.),
-        Solid(condy=2., dens=1., spec_heat=2.),
+        Solid(conductivity=0., density=1., specific_heat=2.),
+        Solid(conductivity=2., density=1., specific_heat=2.),
     ]
     with Model() as model:
-        part = LPPart(asm, matls[1], temp_dependent=temp_dependent)
-        part.matl = matls
-        assert part.body.left.matl is matls[0]
-        ambient = BoundNode(10.)
-        FilmLink(part.surf.cold, ambient, film=0.)
-        FilmLink(part.surf.hot, ambient, film=4.)
+        part = LPPart(asm, matls[1], temperature_dependent=temp_dependent)
+        part.material = matls
+        assert part.body.left.material is matls[0]
+        ambient = BoundaryNode(10.)
+        FilmLink(part.surface.cold, ambient, film=0.)
+        FilmLink(part.surface.hot, ambient, film=4.)
 
-    result = Network(model).sim(
-        (0., 2.), rel_tol=1e-8, abs_tol=1e-10, progress_bar=False,
+    result = Network(model).simulate(
+        (0., 2.), relative_tolerance=1e-8, absolute_tolerance=1e-10, progress_bar=False,
     )
     # The left body stays at 0 C. The right body has C = 2 J/K and two
     # 4 W/K conductances in series, giving a one-second time constant.
     assert_allclose(
-        result[part].temp(lctn=[(.5, .5, .5), (1.5, .5, .5)]),
+        result[part].temperature(location=[(.5, .5, .5), (1.5, .5, .5)]),
         array([0. * result.time(), 10. * (1. - exp(-result.time()))]).T,
         atol=1e-7,
     )
 
 
 def test_material_mapping_requires_every_primitive_to_have_one_body():
-    material = Solid(condy=1., dens=1., spec_heat=1.)
-    with Asm() as asm:
+    material = Solid(conductivity=1., density=1., specific_heat=1.)
+    with Assembly() as asm:
         cube = Cube()
-        Cube(posn=(1., 0., 0.))
+        Cube(position=(1., 0., 0.))
         Body('left', [cube])
     with Model():
-        assert LPPart(asm, material).body.left.matl is material
-        with pytest.raises(ValueError, match='Assign every Cube and Cyl'):
+        assert LPPart(asm, material).body.left.material is material
+        with pytest.raises(ValueError, match='Assign every Cube and Cylinder'):
             LPPart(asm, {'left': material})
 
     with asm:

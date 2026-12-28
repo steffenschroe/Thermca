@@ -19,8 +19,8 @@ import pyvista as pv
 from thermca.plot import primitives as pp
 # fmt: off
 from thermca.plot.primitives import (
-    AXES, DEFAULT, color_themes, CAPY, HEAT, COND, CONN, TEMP, LUMP_NODE_IDX, COLOR_BAR,
-    HEAT_SRC, VOL, AREA, EDGE, NAME
+    AXES, DEFAULT, color_themes, CAPACITY, HEAT, CONDUCTANCE, CONNECTION, TEMPERATURE, LUMPED_NODE_INDEX, COLOR_BAR,
+    HEAT_SOURCE, VOLUME, AREA, EDGE, NAME
 )
 # fmt: on
 from thermca.plot.model import elements
@@ -33,10 +33,10 @@ if TYPE_CHECKING:
 # Plot entities
 # Element specific
 LINK = 'link'
-HEAT_SRC_ELEM = 'heat src elem'
+HEAT_SOURCE_ELEMENT = 'heat src elem'
 
 # time scales
-SIM_SPAN = 'sim span'
+SIMULATION_SPAN = 'sim span'
 POINT_IN_TIME = 'point in time'
 
 
@@ -171,7 +171,7 @@ def _get_fe_part_dat(fe_parts, fe_syss):
     link_posns, link_conns, conds, surface_idxs = [], [], [], []
     node_offset = surface_offset = 0
     for part, system in zip(fe_parts, fe_syss):
-        surf_posns = array([s._net_dat.posn + s._net_dat.dock_lctn for s in part.surf])
+        surf_posns = array([s._net_dat.posn + s._net_dat.dock_lctn for s in part.surface])
         points = part._body_mesh.points
         # The mean weights use FE node order. Pick the tetrahedron center
         # nearest each volume centroid to keep spheres inside their bodies,
@@ -220,7 +220,7 @@ def _part_bounds(net):
 
     low, high = full(3, inf), full(3, -inf)
     for part in net._lp_parts:
-        blocks, cylinders, _, _ = create_lp_elems(part.asm)
+        blocks, cylinders, _, _ = create_lp_elems(part.assembly)
         for body in blocks + cylinders:
             start, end = body.bounding_box()
             low = minimum(low, start + part._net_dat.posn)
@@ -241,7 +241,7 @@ def _symbol_budget(bounds, positions, symbol_size, geo_scale_type):
     if geo_scale_type == AREA:
         dims = dims[:2]
     elif geo_scale_type != VOL:
-        raise ValueError(f"'geo_scale_type' argument {geo_scale_type} is not supported!")
+        raise ValueError(f"'geometry_scale_type' argument {geo_scale_type} is not supported!")
     return dims.prod() * symbol_size / 3.
 
 
@@ -270,7 +270,7 @@ def _plot_data(res, ti, time_scale_type, symbol_size, geo_scale_type,
     """Accumulate scale totals while retaining geometry only for the plotted frame."""
     if time_scale_type == POINT_IN_TIME:
         times = range(ti, ti + 1)
-    elif time_scale_type == SIM_SPAN:
+    elif time_scale_type == SIMULATION_SPAN:
         times = range(len(res))
     else:
         raise ValueError(f"'time_scale_type' argument {time_scale_type} is not supported!")
@@ -335,7 +335,7 @@ def _plot_data(res, ti, time_scale_type, symbol_size, geo_scale_type,
         cond_total += cond
         heat_total += heat
 
-    # For SIM_SPAN the ratio of sums equals the ratio of per-frame means.
+    # For SIMULATION_SPAN the ratio of sums equals the ratio of per-frame means.
     scales = tuple(budget / total if total else 0. for total in (
         capy_total, cond_total, heat_total
     ))
@@ -347,14 +347,14 @@ def params(
     res_data: ResultData,
     time: Optional[float] = None,
     symbol_size: float = 0.05,
-    time_scale_type: str = SIM_SPAN,
-    geo_scale_type: str = AREA,
-    hide: tuple[str, ...] = (LUMP_NODE_IDX, AXES, LINK, HEAT_SRC_ELEM, EDGE),
+    time_scale_type: str = SIMULATION_SPAN,
+    geometry_scale_type: str = AREA,
+    hide: tuple[str, ...] = (LUMPED_NODE_INDEX, AXES, LINK, HEAT_SOURCE_ELEMENT, EDGE),
     dpi: float = 95,
     draw_2d: bool = False,
     draw_elements: bool = True,
     color_theme: str = DEFAULT,
-    colored_sfcs: bool = False,
+    colored_surfaces: bool = False,
     plotter: Optional[pv.Plotter] = None,
 ):
     """
@@ -369,15 +369,15 @@ def params(
         res_data: result data
         time: Time; if None, last time from results are taken
         symbol_size: Fraction of the bounding area or volume for symbols
-        time_scale_type: SIM_SPAN uses all saved states for scaling.
+        time_scale_type: SIMULATION_SPAN uses all saved states for scaling.
             POINT_IN_TIME uses only the nearest saved state.
-        geo_scale_type: set to VOL, if the value of the properties
+        geometry_scale_type: set to VOLUME, if the value of the properties
             correspond to the volume of the symbols, set to AREA,
             if the value of the properties should correspond to the
             cross-sectional area of the symbols
         hide: plot objects to hide, the following are valid:
-            CAPY, HEAT, COND, CONN, LUMP_NODE_IDX,
-            COLOR_BAR, HEAT_SRC, TEMP and NAME. EDGE and AXES apply
+            CAPACITY, HEAT, CONDUCTANCE, CONNECTION, LUMPED_NODE_INDEX,
+            COLOR_BAR, HEAT_SOURCE, TEMPERATURE and NAME. EDGE and AXES apply
             if the elements are drawn. NAME also hides FE body labels.
         dpi: Screen resolution in dots per inch
         draw_2d: View of x-y-plane with parallel projection
@@ -385,7 +385,7 @@ def params(
             drawn
         color_theme: DEFAULT with grey background,
             BRIGHT with white background
-        colored_sfcs: Draws lumped Part conductances in colors that
+        colored_surfaces: Draws lumped Part conductances in colors that
             match the colors of the element surfaces.
             Body and surface network cylinders show pair conductances
             with all other nodes thermally floating.
@@ -406,7 +406,7 @@ def params(
         plotter = pv.Plotter()
     plotter.set_background(clr_theme['bg'])
     if draw_elements:
-        elements(net.model, hide, dpi, draw_2d, color_theme, colored_sfcs, plotter)
+        elements(net.model, hide, dpi, draw_2d, color_theme, colored_surfaces, plotter)
     font_size, small_line, thick_line = pp._adjust_drawings_to_screen_dpi(dpi)
 
     ti = aabs(res_data.times - time).argmin()  # nearest result index for given time
@@ -428,7 +428,7 @@ def params(
 
     (indices, temp_min, temp_max, capy_inf_scale, scales, body_temps,
      lp_data, lp_temps) = _plot_data(
-        res_data, ti, time_scale_type, symbol_size, geo_scale_type,
+        res_data, ti, time_scale_type, symbol_size, geometry_scale_type,
         fe_ios, fe_capys, part_cond_magnitudes,
     )
     capy_scale, cond_scale, heat_scale = scales
@@ -454,19 +454,19 @@ def params(
         lp_capy_posn = vstack([data.positions[:len(data.capacities)] for data in lp_data])
         lp_src_heats = hstack([data.source_heats for data in lp_data])
 
-    if geo_scale_type == VOL:
+    if geometry_scale_type == VOLUME:
         calc_capy_rad = lambda volus: (volus * 3 / (2 * tau)) ** 0.3333
         calc_heat_rad = (
             lambda volus: (6 * aabs(volus) / (1.732 * tau)) ** 0.3333
         )  # 3**.5 = 1.732
         calc_cond_rad = lambda volus: (0.6666 * volus / tau) ** 0.3333
-    elif geo_scale_type == AREA:
+    elif geometry_scale_type == AREA:
         calc_capy_rad = lambda areas: 0.5 * (4.0 * areas / pi) ** 0.5
         calc_heat_rad = lambda areas: 0.5 * (4.0 * aabs(areas) / 1.732) ** 0.5
         calc_cond_rad = lambda areas: (0.1666 * areas) ** 0.5
     else:
         raise ValueError(
-            f"'geo_scale_type' argument {geo_scale_type} is not supported!"
+            f"'geometry_scale_type' argument {geometry_scale_type} is not supported!"
         )
 
     # Colored capacity spheres
@@ -475,7 +475,7 @@ def params(
     capy_rad[capy_inf_idx] = calc_capy_rad(capy_scale * capy_inf_scale)
     capy_rad[capy_zero_idx] = 1e-16
 
-    if CAPY not in hide:
+    if CAPACITY not in hide:
         capy_sphere_posn = []
         capy_sphere_rad = []
         capy_sphere_temp = []
@@ -505,7 +505,7 @@ def params(
         capy_sphere_temp = hstack(capy_sphere_temp)
 
         # Capacity spheres and temperature as colored intensity
-        if TEMP not in hide:
+        if TEMPERATURE not in hide:
             pp.glowing_scaled_spheres(
                 capy_sphere_posn,
                 capy_sphere_rad,
@@ -555,7 +555,7 @@ def params(
                 plotter,
             )
         # Temperature clamping
-        if TEMP in hide:
+        if TEMPERATURE in hide:
             pp.temp_clamping(
                 net_posn[capy_inf_idx], capy_rad[capy_inf_idx],
                 clr_theme['temp_clamp'], plotter,
@@ -617,7 +617,7 @@ def params(
             - heat_dirn * (0.5 * (cond_lgth + heat_lgth) - cond_lgth)[:, None]
         )
 
-        if CONN not in hide:  # conductance lines
+        if CONNECTION not in hide:  # conductance lines
             pp.lines(
                 net_posn,
                 draw_link_idxs,
@@ -627,7 +627,7 @@ def params(
                 plotter=plotter,
             )
         # Conductance cylinders and heat cones
-        if COND not in hide:
+        if CONDUCTANCE not in hide:
             pp.cond_cylinders(
                 cond_posn,
                 cond_rad,
@@ -650,7 +650,7 @@ def params(
             )
             # Heat sources
             heat_src_rad = calc_heat_rad(net_hsrc[heat_src_idx] * heat_scale)
-            heat_src_posn = array([]) if HEAT_SRC in hide else net_posn[heat_src_idx]
+            heat_src_posn = array([]) if HEAT_SOURCE in hide else net_posn[heat_src_idx]
             heat_src_dirn = (
                 array([0.7071, 0.7071, 0]) if draw_2d else array([0.577, 0.577, -0.577])
             )
@@ -679,7 +679,7 @@ def params(
             )
 
     if lp_data:
-        if CONN not in hide:  # conductance lines
+        if CONNECTION not in hide:  # conductance lines
             pp.lines(
                 lp_posn,
                 column_stack((lp_row, lp_col)),
@@ -715,7 +715,7 @@ def params(
         )
 
         # Draw heat and conductance
-        if COND not in hide:
+        if CONDUCTANCE not in hide:
             pp.cond_cylinders(
                 cond_posn,
                 cond_rad,
@@ -741,8 +741,8 @@ def params(
                 array([0.7071, 0.7071, 0]) if draw_2d else array([0.577, 0.577, -0.577])
             )
             pp.heat_sources(
-                array([]) if HEAT_SRC in hide else lp_capy_posn[lp_src_idxs],
-                zeros(len(lp_src_idxs)) if CAPY in hide else lp_capy_rad[lp_src_idxs],
+                array([]) if HEAT_SOURCE in hide else lp_capy_posn[lp_src_idxs],
+                zeros(len(lp_src_idxs)) if CAPACITY in hide else lp_capy_rad[lp_src_idxs],
                 calc_heat_rad(lp_src_heats * heat_scale),
                 heat_src_dirn,
                 thick_line,
@@ -769,7 +769,7 @@ def params(
             - part_cond_dirn * (part_cond_lgth * 0.5)[:, None]
         )
         # Draw
-        if CONN not in hide:
+        if CONNECTION not in hide:
             pp.lines(
                 part_link_posns,
                 part_link_conns,
@@ -778,8 +778,8 @@ def params(
                 opacity=1,
                 plotter=plotter,
             )
-        if COND not in hide:
-            if colored_sfcs:
+        if CONDUCTANCE not in hide:
+            if colored_surfaces:
                 colors = full((len(part_conds), 3), clr_theme['cond_cyl'])
                 surface_links = part_surface_idxs >= 0
                 colors[surface_links] = array(pp.tab10_colors)[
@@ -805,7 +805,7 @@ def params(
                     plotter=plotter,
                 )
 
-    if LUMP_NODE_IDX not in hide:
+    if LUMPED_NODE_INDEX not in hide:
         pp.labels(
             net_posn,
             arange(len(net_posn)),
@@ -863,11 +863,11 @@ if __name__ == '__main__':
     mesh = Mesh.read("tests/flat_cuboid_fine.cgns")  # surfaces: 'boden', 'luft'
 
     with Model() as model:
-        cuboid = FEPart(mesh, solids.al_alloy, init_temp=20.0, name='cuboid')
-        env = BoundNode(temp=20.0, name='environment', posn=(-0.3, 0.5, 0.025))
-        HeatSource(cuboid.surf.boden, 1000.0)
+        cuboid = FEPart(mesh, solids.al_alloy, initial_temperature=20.0, name='cuboid')
+        env = BoundaryNode(temperature=20.0, name='environment', position=(-0.3, 0.5, 0.025))
+        HeatSource(cuboid.surface.boden, 1000.0)
         FilmLink(
-            cuboid.surf.luft,  # cuboid.sfc.front, cuboid.sfc.back, cuboid.sfc.left, cuboid.sfc.right, cuboid.sfc.top],
+            cuboid.surface.luft,  # cuboid.sfc.front, cuboid.sfc.back, cuboid.sfc.left, cuboid.sfc.right, cuboid.sfc.top],
             env,
             10.0,
         )
@@ -880,7 +880,7 @@ if __name__ == '__main__':
             #capy=.5,
             posn=(.0,),
             name='body1')
-        CondLink(
+        ConductanceLink(
             body0,
             body1,
             cond=.5)
@@ -906,15 +906,15 @@ if __name__ == '__main__':
             posn=(0., 2.),
             name='bound_temp1')        
 
-        CondLink(
+        ConductanceLink(
             body0,
             body2,
             cond=.75)
-        CondLink(
+        ConductanceLink(
             body1,
             env0,
             cond=.1)
-        CondLink(
+        ConductanceLink(
             body2,
             env1,
             cond=.1)
@@ -974,7 +974,7 @@ if __name__ == '__main__':
             b1, 2,
         )
         
-        Cyl(
+        Cylinder(
             posn=(1.5, .5),
             matl=solids.steel,
             inner_rad=.2,
@@ -984,7 +984,7 @@ if __name__ == '__main__':
             lgth_div=2,
             name='Cyl0'
         )
-        Cyl(
+        Cylinder(
             posn=(-1.5, .5),
             matl=solids.steel,
             #inner_rad=.2,
@@ -995,20 +995,20 @@ if __name__ == '__main__':
             name='Cyl1'
         )  
         # Water with source and sink
-        MatlNode.matl = fluids.water
+        MaterialNode.material = fluids.water
         cs_area = .05
         vol = cs_area*.5
-        MatlNode.init_temp = 20
-        source = MatlNode.bound(
+        MaterialNode.initial_temperature = 20
+        source = MaterialNode.bound(
             temp=20.,
             posn=(.0,),
             name='Source')
-        MatlNode.is_temp_dependent = True
-        water0 = MatlNode(
+        MaterialNode.is_temp_dependent = True
+        water0 = MaterialNode(
             posn=(.125, ),
             vol=vol,
             name='Water0')
-        water1 = MatlNode(
+        water1 = MaterialNode(
             posn=(.25 + .125, ),
             vol=vol,
             name='Water1')
@@ -1022,7 +1022,7 @@ if __name__ == '__main__':
             water0, water1, .00001)
     '''
     network = Network(model)
-    result = network.sim((0.0, 1.0))
+    result = network.simulate((0.0, 1.0))
 
     pl = pv.Plotter()
     # elements(model, figure=fig, dpi=230)
@@ -1030,9 +1030,9 @@ if __name__ == '__main__':
         time=1,
         res_data=result.condensed().data,
         # symbol_size=.05,
-        time_scale_type=SIM_SPAN,
-        hide=(CAPY, AXES),
-        geo_scale_type=AREA,
+        time_scale_type=SIMULATION_SPAN,
+        hide=(CAPACITY, AXES),
+        geometry_scale_type=AREA,
         # dpi=160,
         draw_2d=True,
         # color_theme=BRIGHT,

@@ -166,8 +166,8 @@ class FESystem:
             matl.check_limits(node_temps)
             # Evaluate conductivity at the mean temperature of the two coupled nodes
             cond_temp = (body_temps[rows] + body_temps[cols]) / 2.0
-            self.L.data[data_idxs] += matl.condy_interp(cond_temp) * lx
-            self.M_diag[nodes] += matl.vol_capy_interp(node_temps) * mx
+            self.L.data[data_idxs] += matl.interpolate_conductivity(cond_temp) * lx
+            self.M_diag[nodes] += matl.interpolate_volumetric_capacity(node_temps) * mx
         # Restore zero row sums so a uniform temperature produces no internal heat flow
         self.L.data[self.L_diag_data_idxs] = -self.L.sum(axis=1).ravel()
 
@@ -185,7 +185,7 @@ class FESystem:
         body_starts = hstack((0, block_sizes.cumsum()[:-1]))
         body_volumes = 4.0 * add.reduceat(nodal_volumes, body_starts)
         self.lump_body_capys = body_volumes * array(
-            [material.vol_capy_interp(self.init_temp) for material in body_matls]
+            [material.interpolate_volumetric_capacity(self.init_temp) for material in body_matls]
         )
         # Each entry keeps only this body's contribution at a shared FE node.
         self._body_node_volumes = csr_matrix(
@@ -214,9 +214,9 @@ class FESystem:
             # matrix. Capacity is weighted before scattering to interface nodes.
             if len(elements_by_material) == 1:
                 material = body_matls[0]
-                self.M_diag = self.Mx_diag * material.vol_capy_interp(self.init_temp)
+                self.M_diag = self.Mx_diag * material.interpolate_volumetric_capacity(self.init_temp)
                 if material._orthotropic_condy is None:
-                    self.L = fe.asm(laplace, basis) * material.condy_interp(
+                    self.L = fe.asm(laplace, basis) * material.interpolate_conductivity(
                         self.init_temp
                     )
                 else:
@@ -230,8 +230,8 @@ class FESystem:
                 for material, ranges in elements_by_material.values():
                     cond = material._orthotropic_condy
                     if cond is None:
-                        cond = full(3, material.condy_interp(self.init_temp))
-                    cap = material.vol_capy_interp(self.init_temp)
+                        cond = full(3, material.interpolate_conductivity(self.init_temp))
+                    cap = material.interpolate_volumetric_capacity(self.init_temp)
                     for cells in ranges:
                         conductivities[:, cells, 0] = cond[:, None]
                         capacities[cells] = cap
@@ -319,7 +319,7 @@ class FESystem:
         capacities = empty(len(self.body_names))
         for idx, material in enumerate(self._body_capy_materials):
             entries = slice(volumes.indptr[idx], volumes.indptr[idx + 1])
-            capacities[idx] = volumes.data[entries] @ material.vol_capy_interp(
+            capacities[idx] = volumes.data[entries] @ material.interpolate_volumetric_capacity(
                 temps[volumes.indices[entries]]
             )
         return capacities

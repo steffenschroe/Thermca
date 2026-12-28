@@ -21,7 +21,7 @@ def test_study_and_identification():
     comparison = results.compare(data, temperature={'T': node})
     best = comparison.best()
     assert best.parameters == {'power': 3., 'capacity': 2.}
-    assert best.result[node].temp()[-1] == pytest.approx(3.)
+    assert best.result[node].temperature()[-1] == pytest.approx(3.)
     assert comparison.metrics().rmse.min() == pytest.approx(0.)
     mixed = results.compare(data, temperature={'T': node}, heat_source={'P': node})
     with pytest.raises(ValueError):

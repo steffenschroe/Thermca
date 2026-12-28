@@ -10,14 +10,14 @@ from thermca.plot.primitives import AXES, DEFAULT, NAME, color_themes
 if TYPE_CHECKING:
     from thermca.mesh import Mesh
 
-POINT_IDX = 'point idx'
-BODY_POINT_IDX = 'body vtx idx'
+POINT_INDEX = 'point idx'
+BODY_POINT_INDEX = 'body vtx idx'
 
 
 def mesh(
         mesh: Mesh,
-        wireframe_sfcs: bool = True,
-        hide: tuple[str] = (POINT_IDX, ),
+        wireframe_surfaces: bool = True,
+        hide: tuple[str] = (POINT_INDEX, ),
         dpi: float = 95,
         color_theme: str = DEFAULT,
         plotter: Optional[pv.Plotter] = None
@@ -29,7 +29,7 @@ def mesh(
         hide: Tuple containing objects to hide: VTX_IDX for vertex
             indices, BODY_VTX_IDX for inner body vertex indices,
             NAME for cell block names, AXES for coordinate axes
-        wireframe_sfcs: If true, surface blocks as wireframe, closed
+        wireframe_surfaces: If true, surface blocks as wireframe, closed
             surfaces otherwise
         dpi: Screen dpi
         color_theme: DEFAULT with grey background,
@@ -64,7 +64,7 @@ def mesh(
             label_color = clr_theme['body_text']
         else:
             edge_color = label_color = next(block_colors)
-        sfc_color = edge_color if cell_type == 'triangle' and not wireframe_sfcs else None
+        sfc_color = edge_color if cell_type == 'triangle' and not wireframe_surfaces else None
         draw_block(
             mesh.points,
             cells,
@@ -77,8 +77,8 @@ def mesh(
         if NAME not in hide:
             lctn = block_center_point(mesh.points, cells)
             pp.labels([lctn], [name], label_color, shape_color=text_bg_color, font_size=font_size, plotter=plotter)
-    if POINT_IDX not in hide:
-        if BODY_POINT_IDX not in hide:
+    if POINT_INDEX not in hide:
+        if BODY_POINT_INDEX not in hide:
             point_idxs = {point for cells in mesh.cell_blocks
                           for point in cells.ravel()}  # each point only once
         else:

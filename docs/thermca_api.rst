@@ -22,23 +22,23 @@ to retrieve results.
 
 .. code-block:: python
 
-    from thermca import Component, Model, Node, HeatSource, CondLink
+    from thermca import Component, Model, Node, HeatSource, ConductanceLink
 
     class Heater(Component):
         def build(self, power):
-            self.mount = Node(capy=10.)
+            self.mount = Node(capacity=10.)
             HeatSource(self.mount, heat=power)
 
     class Pair(Component):
         def build(self):
             self.left = Heater(5.)
             self.right = Heater(10.)
-            CondLink(self.left.mount, self.right.mount, cond=2.)
+            ConductanceLink(self.left.mount, self.right.mount, conductance=2.)
 
     with Model() as model:
         pair = Pair(name="pair")
-    result = model.validate().sim((0., 10.))
-    temperatures = result[pair.left.mount].temp()
+    result = model.validate().simulate((0., 10.))
+    temperatures = result[pair.left.mount].temperature()
 
 Energy balance
 ==============
@@ -68,7 +68,7 @@ For an individual link, ``result[link].energy()`` follows the sign of
 
 With ``energy_tracking=True`` the solver integrates source and link powers
 alongside temperatures. This is automatic with ``output_times``,
-``output_interval`` or a positive ``num_res_skip``.
+``output_interval`` or a ``result_stride`` greater than 1.
 Energy starts at the beginning of the simulation, including
 when the first saved sample is later. A 1000 W input from 4.1 to 4.2 s
 contributes 100 J even with ``output_times=[10.]`` in a 0 to 10 s run.
@@ -85,27 +85,27 @@ integrates saved powers. Coarse output can miss short pulses.
 Point nodes
 ===========
 .. autoclass:: thermca.Node
-.. autoclass:: thermca.BoundNode
-.. autoclass:: thermca.MatlNode
-.. autoclass:: thermca.StatNode
+.. autoclass:: thermca.BoundaryNode
+.. autoclass:: thermca.MaterialNode
+.. autoclass:: thermca.StationaryNode
 
 Lumped parameter parts
 ======================
 .. autoclass:: thermca.LPPart
     :members:
-.. autoclass:: thermca.Asm
+.. autoclass:: thermca.Assembly
     :members:
 .. autoclass:: thermca.Body
     :members:
 .. autoclass:: thermca.LPPartBody
     :members:
-.. autoclass:: thermca.Surf
+.. autoclass:: thermca.Surface
     :members:
 .. autoclass:: thermca.Cube
     :members:
-.. autoclass:: thermca.Cyl
+.. autoclass:: thermca.Cylinder
     :members:
-.. autoclass:: thermca.ForceConts
+.. autoclass:: thermca.ForcedContacts
     :members:
 
 
@@ -126,7 +126,7 @@ Materials
 =========
 .. autoclass:: thermca.Solid
 .. autoclass:: thermca.Fluid
-.. autofunction:: thermca.func_to_table
+.. autofunction:: thermca.function_to_table
 
 Input variables
 ===============
@@ -135,7 +135,7 @@ Input variables
 
 Links
 =====
-.. autoclass:: thermca.CondLink
+.. autoclass:: thermca.ConductanceLink
     :members:
 .. autoclass:: thermca.FilmLink
     :members:
@@ -175,7 +175,7 @@ with ``component=part``. Other selectors are ``heat_source``, ``capacity``,
 Hierarchical names
 ==================
 
-Use ``model["left.winding"]``, ``result["left.winding"].temp()`` or
+Use ``model["left.winding"]``, ``result["left.winding"].temperature()`` or
 ``result.to_frame(temperature=["left.winding", "right.winding"])``.
 The full ``.path`` includes named ancestors. Local names default to public
 component attributes, then class names. Repeated labels gain suffixes
@@ -209,9 +209,9 @@ Model parameters
 ================
 
 Pass ``k = Parameter("conductivity", 45, unit="W/(m K)", bounds=(1, 100))``
-to scalar expressions such as ``CondLink(a, b, cond=k * area / thickness)``.
+to scalar expressions such as ``ConductanceLink(a, b, conductance=k * area / thickness)``.
 Inspect ``model.parameters.to_frame()`` and run
-``network.sim((0, 60), parameters={k: 35})``. Names are also accepted.
+``network.simulate((0, 60), parameters={k: 35})``. Names are also accepted.
 Use the same parameter object to tie several fields together. Units are
 metadata. Bounds are inclusive.
 

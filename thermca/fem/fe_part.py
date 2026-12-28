@@ -110,16 +110,16 @@ class FEPart(ModelElement):
             one connected mesh through shared vertex indices, which also
             identify shared temperature degrees of freedom. Surfaces are
             interfaces for heat exchange between model elements.
-        matl: One Solid for all bodies, a sequence of Solid materials
+        material: One Solid for all bodies, a sequence of Solid materials
             in tetrahedron block order, or a mapping from body names
-            to Solid materials. Unless temp_dependent is enabled,
+            to Solid materials. Unless temperature_dependent is enabled,
             properties are set at the initial temperature of the part.
             A new Network uses the current assignment.
-        init_temp: Initial temperature
-        posn: Origin position with the x, y and z coordinate; The
+        initial_temperature: Initial temperature
+        position: Origin position with the x, y and z coordinate; The
             x-axis points to the right, the y-axis points up, and the
             z-axis points toward the viewer.
-        mor_dof: Controls the degree of freedom (DOF) of the FE-system
+        reduced_degrees_of_freedom: Controls the degree of freedom (DOF) of the FE-system
             and thus influences its accuracy. If None, a full
             FE-system gets created. Otherwise, a number has to be
             given, defining the DOF of a MOR-system (reduced model
@@ -128,11 +128,11 @@ class FEPart(ModelElement):
             range from 7 to 30 while 10 seems to be a good start.
             Each thermal component must have a conductance path to a
             linked surface at the initial temperature.
-        mor_ref_temp: Reference temperature for MOR simulation; For
+        reduction_reference_temperature: Reference temperature for MOR simulation; For
             best accuracy, the temperatures should stay near this
-            temperature during the simulation. If None, 'init_temp' is
+            temperature during the simulation. If None, 'initial_temperature' is
             chosen.
-        temp_dependent: Switch for temperature dependent material
+        temperature_dependent: Switch for temperature dependent material
             behavior; If the model has reduced DOF, temperature
             dependent material is not supported.
         name: Name of the part.
@@ -142,18 +142,18 @@ class FEPart(ModelElement):
             Use ``getattr(body, name)`` for exact Unicode name lookup.
             Bodies whose names collide with named tuple attributes
             are available by position or by field name in ``_fields``.
-        surf: Coupling surfaces
+        surface: Coupling surfaces
     """
 
     mesh: Mesh
-    matl: Solid | Sequence[Solid] | Mapping[str, Solid]
-    init_temp: float = 0.0
-    posn: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    mor_dof: Optional[int] = None
-    mor_ref_temp: Optional[float] = None
-    temp_dependent: bool = False
+    material: Solid | Sequence[Solid] | Mapping[str, Solid]
+    initial_temperature: float = 0.0
+    position: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    reduced_degrees_of_freedom: Optional[int] = None
+    reduction_reference_temperature: Optional[float] = None
+    temperature_dependent: bool = False
     body: NamedTuple[FEPartBody] = field(init=False)
-    surf: NamedTuple[FEPartSurf] = field(init=False)
+    surface: NamedTuple[FEPartSurf] = field(init=False)
     name: str = ''
     _net_dat: NetDat = field(init=False, repr=False)
 
@@ -184,16 +184,16 @@ class FEPart(ModelElement):
 
         from thermca.parameters import bind
         bind(self)
-        self.init_temp = float(self.init_temp)
+        self.initial_temperature = float(self.initial_temperature)
 
-        if self.mor_dof is not None:
-            self.mor_dof = int(self.mor_dof)
-            if self.mor_dof < 1:
+        if self.reduced_degrees_of_freedom is not None:
+            self.reduced_degrees_of_freedom = int(self.reduced_degrees_of_freedom)
+            if self.reduced_degrees_of_freedom < 1:
                 raise Exception("The degree of freedom must be at least 1.")
-            if self.mor_ref_temp is None:
-                self.mor_ref_temp = self.init_temp
-        if self.mor_ref_temp is not None:
-            self.mor_ref_temp = float(self.mor_ref_temp)
+            if self.reduction_reference_temperature is None:
+                self.reduction_reference_temperature = self.initial_temperature
+        if self.reduction_reference_temperature is not None:
+            self.reduction_reference_temperature = float(self.reduction_reference_temperature)
 
         BodyTuple = _body_tuple_type(self._body_mesh.block_names)
         SfcTuple = namedtuple('SfcTuple', self._surf_meshes.block_names)
@@ -201,40 +201,40 @@ class FEPart(ModelElement):
         self.body = BodyTuple(*bodies)
         # Use all tetrahedrons to place the part's docking point for visualization
         self._net_dat = NetDat(
-            posn=array(self.posn),
+            posn=array(self.position),
             dock_lctn=block_center_point(self._body_mesh.points, tetras),
         )
         surfs = [
-            FEPartSurf(self, name, self.init_temp, self.posn)
+            FEPartSurf(self, name, self.initial_temperature, self.position)
             for name in self._surf_meshes.block_names
         ]
-        self.surf = SfcTuple(*surfs)
+        self.surface = SfcTuple(*surfs)
         # A failed part construction must not leave orphan surfaces in the model.
         self._register()
-        for surface in self.surf:
+        for surface in self.surface:
             surface._register()
 
     def _resolve_body_materials(self):
-        # Validate again at network assembly because matl can change after construction.
-        materials = _body_materials(self._body_mesh.block_names, self.matl)
+        # Validate again at network assembly because material can change after construction.
+        materials = _body_materials(self._body_mesh.block_names, self.material)
         orthotropic = any(matl._orthotropic_condy is not None for matl in materials)
-        if self.temp_dependent and orthotropic:
+        if self.temperature_dependent and orthotropic:
             raise ValueError(
                 "Temperature dependent orthotropic material is not supported."
             )
-        if self.mor_dof is not None and (self.temp_dependent or orthotropic):
+        if self.reduced_degrees_of_freedom is not None and (self.temperature_dependent or orthotropic):
             raise ValueError(
                 "Order reduced part element does not support temperature dependent "
                 "or orthotropic material properties."
             )
         return materials
 
-    def vol(self):
+    def volume(self):
         """Volume of the part"""
-        return sum(body.vol() for body in self.body)
+        return sum(body.volume() for body in self.body)
 
     def lumped_conductance(self):
-        """Return the steady-state conductance matrix at init_temp.
+        """Return the steady-state conductance matrix at initial_temperature.
 
         Static condensation relates volume-weighted body temperatures
         and area-weighted surface temperatures to heat inputs. Matrix
@@ -253,9 +253,9 @@ class FEPart(ModelElement):
         system = FESystem(
             self._body_mesh,
             self._surf_meshes,
-            self.init_temp,
+            self.initial_temperature,
             self._resolve_body_materials(),
-            self.temp_dependent,
+            self.temperature_dependent,
             self.name,
             body_connectivity=getattr(self, '_body_connectivity', None),
         )
@@ -282,23 +282,23 @@ class FEPartBody:
         return self.part._body_mesh.block_names.index(self.name)
 
     @property
-    def matl(self) -> Solid:
+    def material(self) -> Solid:
         """Current material assigned to this body through the part."""
         return self.part._resolve_body_materials()[self._idx()]
 
-    def vol(self):
+    def volume(self):
         """Volume of this body block."""
         mesh = self.part._body_mesh
         return tetras_vol(mesh.points, mesh.cell_blocks[self._idx()])
 
-    def capy(self, temp=None):
+    def capacity(self, temperature=None):
         """Lumped heat capacity in J/K at a uniform body temperature.
 
         The default temperature is the part's initial temperature.
         """
-        if temp is None:
-            temp = self.part.init_temp
-        return self.vol() * float(self.matl.vol_capy_interp(temp))
+        if temperature is None:
+            temperature = self.part.initial_temperature
+        return self.volume() * float(self.material.interpolate_volumetric_capacity(temperature))
 
 
 @dataclass

@@ -20,8 +20,8 @@ def test_film_on_insulating_body_uses_correct_nodes(temp_dependent):
     surface = Mesh(points, [[[2, 1, 0]]], ['triangle'], ['exposed'])
     system = FESystem(
         bodies, surface, init_temp=20.,
-        matl={'insulator': Solid(condy=0., dens=2., spec_heat=3.),
-              'conductor': Solid(condy=1., dens=1., spec_heat=2.)},
+        matl={'insulator': Solid(conductivity=0., density=2., specific_heat=3.),
+              'conductor': Solid(conductivity=1., density=1., specific_heat=2.)},
         temp_dependent=temp_dependent,
     )
     io = FFEIO(
@@ -38,10 +38,10 @@ def test_film_on_insulating_body_uses_correct_nodes(temp_dependent):
     np.testing.assert_allclose((io.A - io.A_body).diagonal(), expected)
 
 
-@pytest.mark.parametrize('property_name', ['dens', 'spec_heat'])
+@pytest.mark.parametrize('property_name', ['density', 'specific_heat'])
 @pytest.mark.parametrize('nonuniform', [False, True])
 def test_film_terms_follow_temperature_dependent_capacity(property_name, nonuniform):
-    properties = dict(dens=1.0, spec_heat=1.0, condy=1.0)
+    properties = dict(density=1.0, specific_heat=1.0, conductivity=1.0)
     properties[property_name] = [[0.0, 100.0], [1.0, 2.0]]
     system = FESystem(
         mesh.extract_type('tetra'),

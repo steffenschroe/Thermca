@@ -3,6 +3,7 @@
 from collections import defaultdict, namedtuple
 from dataclasses import dataclass
 from itertools import chain
+from numbers import Integral
 import threading
 import warnings
 from typing import Union, Tuple, List
@@ -12,7 +13,7 @@ from numpy import zeros, ones, mean, array, int64, float64, hstack, arange, uniq
 from scipy import sparse
 
 from thermca.baseelements import check_capacities
-from thermca.pointnodes import Node, StatNode, MatlNode, BoundNode
+from thermca.pointnodes import Node, StationaryNode, MaterialNode, BoundaryNode
 from thermca.fem.fe_part import FEPart, FEPartSurf
 from thermca.fem.fe_system import FESystem
 from thermca.fem.ffe_io import FFEIO
@@ -20,7 +21,7 @@ from thermca.fem.mor_io import MORIO
 from thermca.lpm.lp_io import LPIO
 from thermca.lpm.lp_part import LPPart, LPPartSurf
 from thermca.lpm.lp_system import LPSystem
-from thermca.links import CondLink, FilmLink, FlowLink
+from thermca.links import ConductanceLink, FilmLink, FlowLink
 from thermca.source import HeatSource, FluxSource
 from thermca.model import Model
 from thermca.progressbar import TextProgressBar
@@ -88,7 +89,7 @@ _SfcNodeDocks = namedtuple('_SfcNodeDocks', ['body', 'surf', 'node'])
 
 def _get_link_elems(model):
     return {
-        CondLink: model._get_all_elems_of_types(CondLink),
+        ConductanceLink: model._get_all_elems_of_types(ConductanceLink),
         FilmLink: model._get_all_elems_of_types(FilmLink),
         FlowLink: model._get_all_elems_of_types(FlowLink),
     }
@@ -100,7 +101,7 @@ def _get_boundary_elems(model):
     return {
         HeatSource: model._get_all_elems_of_types(HeatSource),
         FluxSource: model._get_all_elems_of_types(FluxSource),
-        BoundNode: model._get_all_elems_of_types(BoundNode),
+        BoundaryNode: model._get_all_elems_of_types(BoundaryNode),
     }
 
 
@@ -133,15 +134,15 @@ def _get_sorted_node_elems(model, all_temp_bound_elems):
     node_elems = {}
     temp_unbound_node_elems = {}
     temp_bound_node_elems = {}
-    for elem_type in (MatlNode, Node, StatNode, BoundNode, FEPartSurf, LPPartSurf):
+    for elem_type in (MaterialNode, Node, StationaryNode, BoundaryNode, FEPartSurf, LPPartSurf):
         elems = model._get_all_elems_of_types(elem_type)
         # Bound and unbound in sense of solution process
         bound = []
         unbound = []
         for elem in elems:
-            # Stationary nodes and part surfaces are also temp bound because they get
+            # Stationary nodes and part surfaces are also temperature bound because they get
             # precalculated
-            if elem in all_temp_bound_elems or isinstance(elem, (StatNode, PartSurf)):
+            if elem in all_temp_bound_elems or isinstance(elem, (StationaryNode, PartSurf)):
                 bound.append(elem)
             else:
                 unbound.append(elem)
@@ -166,7 +167,7 @@ class Network:
         self.time = None  # Only used during simulation, start value not known now
 
         self._boundary_elems = _get_boundary_elems(model)
-        all_temp_bound_elems = set(self._boundary_elems[BoundNode])
+        all_temp_bound_elems = set(self._boundary_elems[BoundaryNode])
         (
             self._node_elems,
             temp_unbound_node_elems,
@@ -177,26 +178,26 @@ class Network:
         # have a single owner, including when a source is a callback.
         source_targets = set()
         for source in chain(self._boundary_elems[HeatSource], self._boundary_elems[FluxSource]):
-            target = source.net_elem if isinstance(source, HeatSource) else source.surf
+            target = source.network_element if isinstance(source, HeatSource) else source.surface
             if target in source_targets:
                 raise ValueError(
                     f"Only one source (HeatSource or FluxSource) is allowed on "
                     f"{type(target).__name__} {target.path!r}."
                 )
             source_targets.add(target)
-        link_pairs = [frozenset((link.elem0, link.elem1)) for link in
-                      self._link_elems[CondLink] + self._link_elems[FilmLink]]
+        link_pairs = [frozenset((link.element0, link.element1)) for link in
+                      self._link_elems[ConductanceLink] + self._link_elems[FilmLink]]
         if len(set(link_pairs)) != len(link_pairs):
-            raise ValueError('Parallel CondLink or FilmLink objects between the same endpoints are not supported.')
+            raise ValueError('Parallel ConductanceLink or FilmLink objects between the same endpoints are not supported.')
         # Opposite flows are distinct, but parallel flows share one matrix entry.
         flows = self._link_elems[FlowLink]
-        directions = {(link.dest_node, link.src_node) for link in flows}
+        directions = {(link.destination_node, link.source_node) for link in flows}
         if len(directions) != len(flows):
             raise ValueError('Parallel FlowLink objects in the same direction are not supported.')
         flow_pairs = {frozenset(pair) for pair in directions}
-        if any(frozenset((link.elem0, link.elem1)) in flow_pairs
-               for link in self._link_elems[CondLink]):
-            raise ValueError('A CondLink and a FlowLink cannot connect the same pair of nodes.')
+        if any(frozenset((link.element0, link.element1)) in flow_pairs
+               for link in self._link_elems[ConductanceLink]):
+            raise ValueError('A ConductanceLink and a FlowLink cannot connect the same pair of nodes.')
         (
             self.elem_idx,
             self._node_count,
@@ -223,9 +224,9 @@ class Network:
             FESystem(
                 part._body_mesh,
                 part._surf_meshes,
-                part.init_temp,
+                part.initial_temperature,
                 part._resolve_body_materials(),
-                part.temp_dependent,
+                part.temperature_dependent,
                 part.name,
                 body_connectivity=getattr(part, '_body_connectivity', None),
             )
@@ -236,8 +237,8 @@ class Network:
         self._lp_parts = lp_parts
         lp_syss = [
             LPSystem(
-                part.asm, part.init_temp, part.matl,
-                temp_dependent=part.temp_dependent, name=part.name
+                part.assembly, part.initial_temperature, part.material,
+                temp_dependent=part.temperature_dependent, name=part.name
             )
             for part in lp_parts
         ]
@@ -249,10 +250,10 @@ class Network:
         matl_idxs = defaultdict(list)  # Node indices for every material
         # Node indices for temperature dependent material
         self._all_temp_dependent_matl_idxs = defaultdict(list)
-        for matl_elem in self._node_elems[MatlNode]:
-            matl_idxs[matl_elem.matl].extend(self.elem_idx[matl_elem])
-            if matl_elem.temp_dependent:
-                self._all_temp_dependent_matl_idxs[matl_elem.matl].extend(
+        for matl_elem in self._node_elems[MaterialNode]:
+            matl_idxs[matl_elem.material].extend(self.elem_idx[matl_elem])
+            if matl_elem.temperature_dependent:
+                self._all_temp_dependent_matl_idxs[matl_elem.material].extend(
                     self.elem_idx[matl_elem]
                 )
 
@@ -268,25 +269,27 @@ class Network:
                 self.posn[self.elem_idx[node_elem], :] = (
                     node_elem._net_dat.posn + node_elem._net_dat.dock_lctn
                 )
-                if not isinstance(node_elem, BoundNode):
+                if isinstance(node_elem, PartSurf):
                     self.init_temp[self.elem_idx[node_elem]] = node_elem.init_temp
-                if isinstance(node_elem, MatlNode):
-                    self._vol[self.elem_idx[node_elem]] = node_elem.vol
+                elif not isinstance(node_elem, BoundaryNode):
+                    self.init_temp[self.elem_idx[node_elem]] = node_elem.initial_temperature
+                if isinstance(node_elem, MaterialNode):
+                    self._vol[self.elem_idx[node_elem]] = node_elem.volume
 
         # Set material properties of MatlKnots, temperature field must be initialized
         for matl, idx in matl_idxs.items():
             temp = self.init_temp[idx]
             matl.check_limits(temp)
-            self._vol_capy[idx] = matl.vol_capy_interp(temp)
-            # self.condy[idx] = matl.condy_interp(temp)
+            self._vol_capy[idx] = matl.interpolate_volumetric_capacity(temp)
+            # self.condy[idx] = material.interpolate_conductivity(temperature)
 
         # Capacity of MatlNodes
         self.capy[:] = self._vol[:] * self._vol_capy[:]
 
         # Capacity of "ordinary" point node elements
-        for ord_node_cls in (Node, BoundNode, StatNode):
+        for ord_node_cls in (Node, BoundaryNode, StationaryNode):
             for node_elem in self._node_elems[ord_node_cls]:
-                self.capy[self.elem_idx[node_elem]] = node_elem.capy
+                self.capy[self.elem_idx[node_elem]] = node_elem.capacity
 
         free_capacities = self.capy[:self._free_temp_lgth]
         capacity_arrays = [free_capacities] + [system.M_diag for system in fe_syss + lp_syss]
@@ -310,22 +313,22 @@ class Network:
             idx0, idx1 = self.link_idx_pairs(link)
             run_cond_idxs0.extend(idx0)
             run_cond_idxs1.extend(idx1)
-            nodes = (link.dest_node, link.src_node)
-            material_nodes = [node for node in nodes if isinstance(node, MatlNode)]
+            nodes = (link.destination_node, link.source_node)
+            material_nodes = [node for node in nodes if isinstance(node, MaterialNode)]
             if not material_nodes:
-                raise ValueError("A FlowLink requires at least one MatlNode.")
+                raise ValueError("A FlowLink requires at least one MaterialNode.")
             # G [W/K] = volume flow [m^3/s] times mean volumetric heat
-            # capacity [J/(m^3 K)]. BoundNode contributes no material sample.
+            # capacity [J/(m^3 K)]. BoundaryNode contributes no material sample.
             weight = 1. / len(material_nodes)
-            if callable(link.vol_flow):
-                if link.matl is not None and any(node.matl != link.matl for node in material_nodes):
+            if callable(link.volume_flow):
+                if link.material is not None and any(node.material != link.material for node in material_nodes):
                     warnings.warn("FlowLink material does not match the material of the linked node!")
-                flow_groups[link.vol_flow, link.matl].append((idx0[0], idx1[0], weight))
-            elif any(node.temp_dependent for node in material_nodes):
-                variable_flows.append((idx0[0], idx1[0], link.vol_flow * weight))
+                flow_groups[link.volume_flow, link.material].append((idx0[0], idx1[0], weight))
+            elif any(node.temperature_dependent for node in material_nodes):
+                variable_flows.append((idx0[0], idx1[0], link.volume_flow * weight))
             else:
                 self.cond[idx0, idx1] = (
-                    link.vol_flow * weight * (self._vol_capy[idx0] + self._vol_capy[idx1])
+                    link.volume_flow * weight * (self._vol_capy[idx0] + self._vol_capy[idx1])
                 )
 
         def flow_arrays(rows):
@@ -336,19 +339,19 @@ class Network:
         self._flow_link_data = flow_arrays(variable_flows)
         self._flow_link_func_data = {key: flow_arrays(rows) for key, rows in flow_groups.items()}
 
-        # FilmLink and CondLink
-        # Treat CondLink like FilmLink; for physical compatibility its
+        # FilmLink and ConductanceLink
+        # Treat ConductanceLink like FilmLink; for physical compatibility its
         # conductance is stored in 'film' and the 'area' is set to 1.
         # Collect film indices and node areas for every film function
         film_link_func_idxs = (defaultdict(list), defaultdict(list))
         film_link_func_areas = defaultdict(list)
         film_link_func_fluid_info = defaultdict(list)
         # Get all linked PartSfc needed for part creation
-        linked_part_surf_idxs = defaultdict(list)  # Index to surf field of part
+        linked_part_surf_idxs = defaultdict(list)  # Index to surface field of part
         linked_part_cond_idxs0 = defaultdict(list)
         linked_part_cond_idxs1 = defaultdict(list)
         # Links of LPPart to LPPart have a three-part series conductance of
-        # margin, cond. or film and margin. This needs special handling.
+        # margin, conductance or film and margin. This needs special handling.
         lp_to_lp_link_elems: list[tuple] = []  # Pairs of two connected LPParts
         lp_to_lp_link_idxs_idxs: list[tuple] = (
             []
@@ -356,14 +359,14 @@ class Network:
         # Because film coefficients get included in parts,
         # parts have to change if films during simulation
         var_film_parts = set()
-        for link in self._link_elems[FilmLink] + self._link_elems[CondLink]:
-            elem0, elem1 = link.elem0, link.elem1
+        for link in self._link_elems[FilmLink] + self._link_elems[ConductanceLink]:
+            elem0, elem1 = link.element0, link.element1
             idxs0, idxs1 = self.link_idx_pairs(link)
             if isinstance(link, FilmLink):
                 film = link.film
                 areas = self.link_areas(link)
-            elif isinstance(link, CondLink):
-                film = link.cond
+            elif isinstance(link, ConductanceLink):
+                film = link.conductance
                 areas = ones(len(idxs0))
             run_cond_idxs0.extend(idxs0)
             run_cond_idxs1.extend(idxs1)
@@ -391,7 +394,7 @@ class Network:
                     )
                 )
             if film_is_func:
-                matl = link.matl
+                matl = link.material
                 film_link_func_idxs[0][film].extend(idxs0)
                 film_link_func_idxs[1][film].extend(idxs1)
                 film_link_func_areas[film].extend(areas)
@@ -418,7 +421,7 @@ class Network:
             self._lp_cond_idxs0.append(array(linked_part_cond_idxs0[part]))
             self._lp_cond_idxs1.append(array(linked_part_cond_idxs1[part]))
 
-        # Prepare efficient FilmLink and CondLink function calls during simulation
+        # Prepare efficient FilmLink and ConductanceLink function calls during simulation
         # Combine indices with the same function and material
         film_link_func_matl_idxs = ({}, {})
         film_link_func_matl_areas = {}
@@ -451,7 +454,7 @@ class Network:
         heat_srce_func_count = defaultdict(list)
         for heat_srce in self._boundary_elems[HeatSource]:
             heat = heat_srce.heat
-            idxs = self.elem_idx[heat_srce.net_elem]
+            idxs = self.elem_idx[heat_srce.network_element]
             if callable(heat):
                 heat_srce_func_idxs[heat].append(idxs)
                 heat_srce_func_count[heat].append(len(idxs))
@@ -471,8 +474,8 @@ class Network:
         flux_srce_func_area = defaultdict(list)
         for flux_srce in self._boundary_elems[FluxSource]:
             flux = flux_srce.flux
-            idxs = self.elem_idx[flux_srce.surf]
-            areas = flux_srce.surf._net_dat.areas
+            idxs = self.elem_idx[flux_srce.surface]
+            areas = flux_srce.surface._net_dat.areas
             if callable(flux):
                 flux_srce_func_idxs[flux].extend(idxs)
                 flux_srce_func_area[flux].extend(areas)
@@ -486,12 +489,12 @@ class Network:
                 array(flux_srce_func_area[flux_func], dtype=float64),
             )
 
-        # BoundNode
-        # Collect the bound temp indices for every function in a list
+        # BoundaryNode
+        # Collect the bound temperature indices for every function in a list
         self._bound_temp_func_idxs = defaultdict(list)
         bound_temp_indxs = []
-        for bound_node in self._boundary_elems[BoundNode]:
-            temp = bound_node.temp
+        for bound_node in self._boundary_elems[BoundaryNode]:
+            temp = bound_node.temperature
             idxs = self.elem_idx[bound_node]
             if callable(temp):
                 self._bound_temp_func_idxs[temp].extend(idxs)
@@ -508,9 +511,9 @@ class Network:
             dtype=int64,
         )
 
-        # StatNode
+        # StationaryNode
         # Nodes for stationary solution
-        stationary_elems = set(self._node_elems[StatNode]).difference(
+        stationary_elems = set(self._node_elems[StationaryNode]).difference(
             all_temp_bound_elems
         )
         self.stationary_elem_idxs = hstack(
@@ -539,7 +542,7 @@ class Network:
                 films=dense_data_from_dok(self.cond, cond_idxs1, cond_idxs0)
                 / lp_sys.surf_areas[surf_idxs],
                 surf_net_idxs=array(
-                    [self.elem_idx[surf] for surf in part.surf]
+                    [self.elem_idx[surf] for surf in part.surface]
                 ).ravel(),
                 link_elem_net_idxs=cond_idxs1,
                 link_self_net_idxs=cond_idxs0,
@@ -593,14 +596,14 @@ class Network:
                 raise Exception(
                     f'Cannot create Network without connecting link to FEPart "{part.name}".'
                 )
-            if part.mor_dof is None:
+            if part.reduced_degrees_of_freedom is None:
                 ffe_io = FFEIO(
                     fe_sys,
                     films=dense_data_from_dok(self.cond, cond_idxs0, cond_idxs1)
                     / fe_sys.surf_areas[surf_idxs],
                     film_surf_idxs=surf_idxs,
                     surf_net_idxs=array(
-                        [self.elem_idx[surf] for surf in part.surf]
+                        [self.elem_idx[surf] for surf in part.surface]
                     ).ravel(),
                     link_elem_net_idxs=cond_idxs1,
                     link_self_net_idxs=cond_idxs0,
@@ -610,15 +613,15 @@ class Network:
             else:
                 mor_io = MORIO(
                     fe_sys,
-                    mor_dof=part.mor_dof,
-                    ref_temp=part.mor_ref_temp,
+                    mor_dof=part.reduced_degrees_of_freedom,
+                    ref_temp=part.reduction_reference_temperature,
                     films=(
                         dense_data_from_dok(self.cond, cond_idxs0, cond_idxs1)
                         / fe_sys.surf_areas[surf_idxs]
                     ),
                     film_surf_idxs=surf_idxs,
                     surf_net_idxs=array(
-                        [self.elem_idx[surf] for surf in part.surf]
+                        [self.elem_idx[surf] for surf in part.surface]
                     ).ravel(),
                     link_elem_net_idxs=cond_idxs1,
                     link_self_net_idxs=cond_idxs0,
@@ -650,9 +653,9 @@ class Network:
                 self._var_lp_run_cond_film_idxs.append(
                     to_csr_data_idxs(self.run_cond, dense_idx=(cond_idxs1, cond_idxs0))
                 )
-            if part.temp_dependent:
+            if part.temperature_dependent:
                 self._var_body_lp_ios.append(lp_io)
-            if part in var_film_parts or part.temp_dependent:
+            if part in var_film_parts or part.temperature_dependent:
                 self._var_lp_run_cond_fwd_idxs.append(
                     to_csr_data_idxs(self.run_cond, dense_idx=(cond_idxs0, cond_idxs1))
                 )
@@ -677,7 +680,7 @@ class Network:
             self._fe_cond_idxs1,
             fe_link_surf_idxs,
         ):
-            if part.mor_dof is None:
+            if part.reduced_degrees_of_freedom is None:
                 ffe_io = self.fe_part_to_io[part]
                 if part in var_film_parts:
                     self._var_film_ffe_io.append(ffe_io)
@@ -686,7 +689,7 @@ class Network:
                             self.run_cond, dense_idx=(cond_idxs0, cond_idxs1)
                         )
                     )
-                if part.temp_dependent:
+                if part.temperature_dependent:
                     self._var_body_ffe_ios.append(ffe_io)
             else:
                 mor_io = self.fe_part_to_io[part]
@@ -703,8 +706,8 @@ class Network:
     def _prepare_fe_lp_coupling(self):
         """Cache interface topology and constant series-conductance weights."""
         variable_pairs = set()
-        for link in self._link_elems[FilmLink] + self._link_elems[CondLink]:
-            value = link.film if isinstance(link, FilmLink) else link.cond
+        for link in self._link_elems[FilmLink] + self._link_elems[ConductanceLink]:
+            value = link.film if isinstance(link, FilmLink) else link.conductance
             if callable(value):
                 a, b = self.link_idx_pairs(link)
                 variable_pairs.update(zip(a, b))
@@ -858,8 +861,8 @@ class Network:
                 link.fe_io.link_temps[link.fe_link_idx] = (
                     link.L_film_margs @ lp_solve_temp[link.lp_solve_idx] / link.conductance)
 
-    def link_idx_pairs(self, link: Union[CondLink, FilmLink]):
-        return self.elem_idx[link.elem0], self.elem_idx[link.elem1]
+    def link_idx_pairs(self, link: Union[ConductanceLink, FilmLink]):
+        return self.elem_idx[link.element0], self.elem_idx[link.element1]
 
     def link_areas(self, link):
         """Get link areas of the connection surface.
@@ -867,12 +870,12 @@ class Network:
         Returns mean areas if the areas of connected surfaces have
         different sizes.
         """
-        if isinstance(link.elem0, (FEPartSurf, LPPartSurf)):
-            areas = link.elem0._net_dat.areas
-            if isinstance(link.elem1, (FEPartSurf, LPPartSurf)):
-                areas = (areas + link.elem1._net_dat.areas) / 2.0  # Mean areas
-        elif isinstance(link.elem1, (FEPartSurf, LPPartSurf)):
-            areas = link.elem1._net_dat.areas
+        if isinstance(link.element0, (FEPartSurf, LPPartSurf)):
+            areas = link.element0._net_dat.areas
+            if isinstance(link.element1, (FEPartSurf, LPPartSurf)):
+                areas = (areas + link.element1._net_dat.areas) / 2.0  # Mean areas
+        elif isinstance(link.element1, (FEPartSurf, LPPartSurf)):
+            areas = link.element1._net_dat.areas
         else:
             raise ValueError("Non of the elements has a surface!")
         return areas
@@ -942,8 +945,8 @@ class Network:
         for matl, idx in self._all_temp_dependent_matl_idxs.items():
             matl_temp = net_temp[idx]
             matl.check_limits(matl_temp)
-            vol_capy[idx] = matl.vol_capy_interp(matl_temp)
-            condy[idx] = matl.condy_interp(matl_temp)
+            vol_capy[idx] = matl.interpolate_volumetric_capacity(matl_temp)
+            condy[idx] = matl.interpolate_conductivity(matl_temp)
         # Capacity of solid elements and MatlNodes
         capy_idxs = self._all_temp_dependent_capy_idxs
         if capy_idxs.size:
@@ -1101,18 +1104,18 @@ class Network:
         self._progress_bar = TextProgressBar(
             min=self.time,
             max=result_times[-1],
-            description="Simulation run progress, speed as sim. time vs. real time:",
+            description="Simulation run progress, speed as simulate. time vs. real time:",
         )
         show_progress()
 
-    def sim(
+    def simulate(
         self,
         time_span: Union[Tuple[float, float], List[float]],
-        rel_tol: float = 1e-3,
-        abs_tol: float = 1e-6,
+        relative_tolerance: float = 1e-3,
+        absolute_tolerance: float = 1e-6,
         method='RK45',
         progress_bar: bool = True,
-        num_res_skip: int = 0,
+        result_stride: int = 1,
         *,
         energy_tracking=None,
         parameters=None,
@@ -1125,10 +1128,10 @@ class Network:
         Args:
             time_span: Finite start and end times in ascending order.
                 Equal times return the initial state only.
-            rel_tol: The solver keeps the local error estimates less
-                than abs_threshold + rel_threshold * abs(temp_result).
-            abs_tol: The solver keeps the local error estimates less
-                than abs_tol + rel_tol * abs(temp_result).
+            relative_tolerance: Relative term in the solver error limit, multiplied
+                by the magnitude of the current temperature.
+            absolute_tolerance: Absolute term in the solver error limit, added
+                to the relative term.
             method: Integration method, use ‘RK45’ (default) for
                 the explicit Runge-Kutta method of order 5(4),
                 use ‘RK23’ for the explicit Runge-Kutta method of
@@ -1136,8 +1139,8 @@ class Network:
                 with automatic stiffness detection and switching
             progress_bar: Shows a progress_bar to indicate the
                 solution progress.
-            num_res_skip: Number of results to skip over before collecting
-                next result.
+            result_stride: Save every Nth accepted solver step. Input events and
+                the final state are also saved.
             energy_tracking: True integrates joules alongside temperatures.
                 False estimates energy from saved powers. The default enables
                 tracking for explicit sampling or skipped solver steps.
@@ -1147,23 +1150,41 @@ class Network:
                 between saved samples, so include any important input jumps.
             output_interval: Positive sampling interval in seconds. Includes
                 both endpoints, with a shorter last interval if necessary.
-                Choose one sampling option and leave num_res_skip at zero.
+                Choose one sampling option and leave result_stride at 1.
             options: Solver constructor options such as max_step and first_step.
 
         Returns:
             Simulation results over time
         """
+        if (
+            isinstance(result_stride, bool)
+            or not isinstance(result_stride, Integral)
+            or result_stride < 1
+        ):
+            raise ValueError("result_stride must be a positive integer.")
         if energy_tracking is None:
             # Keep the original adaptive step sequence when all steps are
             # saved. Extra ODE states change error control, especially in LSODA.
-            energy_tracking = output_times is not None or output_interval is not None or num_res_skip > 0
+            energy_tracking = (
+                output_times is not None
+                or output_interval is not None
+                or result_stride > 1
+            )
         if parameters is not None:
             from thermca.parameters import variant
+
             model, aliases = variant(self.model, parameters)
-            result = Network(model).sim(
-                time_span, rel_tol, abs_tol, method, progress_bar, num_res_skip,
-                energy_tracking=energy_tracking, output_times=output_times,
-                output_interval=output_interval, **options,
+            result = Network(model).simulate(
+                time_span,
+                relative_tolerance,
+                absolute_tolerance,
+                method,
+                progress_bar,
+                result_stride,
+                energy_tracking=energy_tracking,
+                output_times=output_times,
+                output_interval=output_interval,
+                **options,
             )
             result._aliases = aliases
             result._original_model = self.model
@@ -1179,7 +1200,7 @@ class Network:
             if output_times is not None:
                 raise ValueError("Choose either output_times or output_interval.")
             interval = float(output_interval)
-            if not isfinite(interval) or interval <= 0.:
+            if not isfinite(interval) or interval <= 0.0:
                 raise ValueError("output_interval must be finite and positive.")
             start, end = time_span
             # Multiply integer offsets to avoid cumulative step rounding.
@@ -1187,13 +1208,21 @@ class Network:
             output_times = hstack((grid[grid < end], end))
         if output_times is not None:
             output_times = array(output_times, dtype=float64)
-            if (output_times.ndim != 1 or not output_times.size
-                    or not isfinite(output_times).all()
-                    or output_times[0] < time_span[0] or output_times[-1] > time_span[1]
-                    or (output_times[1:] <= output_times[:-1]).any()):
-                raise ValueError("output_times must be finite, increasing and within time_span.")
-            if num_res_skip:
-                raise ValueError("Explicit sampling cannot be combined with num_res_skip.")
+            if (
+                output_times.ndim != 1
+                or not output_times.size
+                or not isfinite(output_times).all()
+                or output_times[0] < time_span[0]
+                or output_times[-1] > time_span[1]
+                or (output_times[1:] <= output_times[:-1]).any()
+            ):
+                raise ValueError(
+                    "output_times must be finite, increasing and within time_span."
+                )
+            if result_stride != 1:
+                raise ValueError(
+                    "Explicit sampling cannot be combined with result_stride."
+                )
         self.time = time_span[0]
         if time_span[1] > time_span[0]:
             if progress_bar:
@@ -1201,9 +1230,17 @@ class Network:
         else:
             progress_bar = False
         try:
+            # The solver counts skipped steps between saved states.
             result_collector = solver.transient_solution(
-                time_span, self, rel_tol, abs_tol, method, num_res_skip,
-                energy_tracking=energy_tracking, output_times=output_times, **options
+                time_span,
+                self,
+                relative_tolerance,
+                absolute_tolerance,
+                method,
+                result_stride - 1,
+                energy_tracking=energy_tracking,
+                output_times=output_times,
+                **options,
             )
         finally:
             if progress_bar:
@@ -1220,5 +1257,5 @@ class Network:
             sim_time = time
         else:
             sim_time = 0.0
-        result = self.sim(time_span=(sim_time, sim_time))
+        result = self.simulate(time_span=(sim_time, sim_time))
         return plot.params(result._data, sim_time, *args, **kwargs)

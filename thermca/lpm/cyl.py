@@ -14,22 +14,22 @@ EQUAL_RAD = 'equal_rad'
 
 class Inner(BodyFace):
     def area(self):
-        return tau * self.body.inner_rad * self.body.lgth
+        return tau * self.body.inner_radius * self.body.length
 
 
 class Outer(BodyFace):
     def area(self):
-        return tau * self.body.outer_rad * self.body.lgth
+        return tau * self.body.outer_radius * self.body.length
 
 
 class Base(BodyFace):
     def area(self):
-        return tau / 2.0 * (self.body.outer_rad**2 - self.body.inner_rad**2)
+        return tau / 2.0 * (self.body.outer_radius**2 - self.body.inner_radius**2)
 
 
 class End(BodyFace):
     def area(self):
-        return tau / 2.0 * (self.body.outer_rad**2 - self.body.inner_rad**2)
+        return tau / 2.0 * (self.body.outer_radius**2 - self.body.inner_radius**2)
 
 
 class CylFaces(NamedTuple):
@@ -40,7 +40,7 @@ class CylFaces(NamedTuple):
 
 
 @dataclass
-class Cyl(AssemblyElement):
+class Cylinder(AssemblyElement):
     """Open or closed cylinder
 
     The cylinder represents axis-symmetric cylindrical temperature fields.
@@ -48,54 +48,54 @@ class Cyl(AssemblyElement):
     The body can be horizontally and vertically divided in sub-cylinders.
 
     Args:
-        lgth: Length in axial direction; runs along the
+        length: Length in axial direction; runs along the
             horizontal x-axis
-        inner_rad: Inner radius
-        outer_rad: Outer radius
-        lgth_div: Number of segments in length direction
-        rad_div: Number of segments in radial direction
-        posn: Origin position with the x, y and z coordinate; The
+        inner_radius: Inner radius
+        outer_radius: Outer radius
+        length_divisions: Number of segments in length direction
+        radial_divisions: Number of segments in radial direction
+        position: Origin position with the x, y and z coordinate; The
             x-axis points to the right, the y-axis points up, and the
             z-axis points toward the viewer.
         face: Faces 'inner', 'outer', 'start' and 'end' of the cylinder.
         name: Name of the cylinder.
-        rad_div_mode: It sets the mode to divide the cylinder in
+        radial_division_mode: It sets the mode to divide the cylinder in
             radial direction. 'EQUAL_VOL' gives equal volumes.
             'EQUAL_RAD' divides in equal radii segments.
     """
 
     name: str = ''
-    lgth: float = 1.0
-    inner_rad: float = 0.0
-    outer_rad: float = 1.0
-    lgth_div: int = 1
-    rad_div: int = 1
-    posn: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    length: float = 1.0
+    inner_radius: float = 0.0
+    outer_radius: float = 1.0
+    length_divisions: int = 1
+    radial_divisions: int = 1
+    position: tuple[float, float, float] = (0.0, 0.0, 0.0)
     face: CylFaces = field(init=False)
-    rad_div_mode: str = EQUAL_VOL
+    radial_division_mode: str = EQUAL_VOL
 
     def __post_init__(self):
         AssemblyElement.__init__(self)
-        if self.lgth_div < 1 or self.rad_div < 1:
-            raise ValueError("Argument 'inner_rad', 'lgth_div' should be >= 1!")
+        if self.length_divisions < 1 or self.radial_divisions < 1:
+            raise ValueError("Argument 'inner_radius', 'length_divisions' should be >= 1!")
         if not (
-            isfinite(self.inner_rad)
-            and isfinite(self.outer_rad)
-            and 0.0 <= self.inner_rad < self.outer_rad
+            isfinite(self.inner_radius)
+            and isfinite(self.outer_radius)
+            and 0.0 <= self.inner_radius < self.outer_radius
         ):
             raise ValueError(
-                "Radii must be finite and satisfy 0 <= inner_rad < outer_rad."
+                "Radii must be finite and satisfy 0 <= inner_radius < outer_radius."
             )
-        if self.lgth <= 0.0 or self.outer_rad <= 0.0:
-            raise ValueError("Argument `lgth` and `outer_rad` should be > 0!")
+        if self.length <= 0.0 or self.outer_radius <= 0.0:
+            raise ValueError("Argument `length` and `outer_radius` should be > 0!")
 
         self.face = CylFaces(
-            inner=(Inner('inner', self) if self.inner_rad > 0.0 else None),
+            inner=(Inner('inner', self) if self.inner_radius > 0.0 else None),
             outer=Outer('outer', self),
             base=Base('base', self),
             end=End('end', self),
         )
 
-    def vol(self):
-        """Cyl volume"""
-        return self.face.base.area() * self.lgth
+    def volume(self):
+        """Cylinder volume"""
+        return self.face.base.area() * self.length

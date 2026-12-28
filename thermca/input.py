@@ -48,47 +48,47 @@ class Input(ModelElement):
         >>>          [40, 27]],
         >>>         name='environment temperatures'
         >>>     )
-        >>>     environment = BoundNode(
-        >>>         temp=env_temp,
+        >>>     environment = BoundaryNode(
+        >>>         temperature=env_temp,
         >>>         name='environment',
         >>>     )
 
         Input for convection film coefficient on a rotating disc:
 
-        >>> with Asm() as disc_asm:
-        >>>     cyl = Cyl(
-        >>>         inner_rad=.011,
-        >>>         outer_rad=.075,
-        >>>         lgth=.0015,
-        >>>         rad_div=16,
+        >>> with Assembly() as disc_asm:
+        >>>     cyl = Cylinder(
+        >>>         inner_radius=.011,
+        >>>         outer_radius=.075,
+        >>>         length=.0015,
+        >>>         radial_divisions=16,
         >>>      )
-        >>>      Surf(
+        >>>      Surface(
         >>>         name='circ_faces',
         >>>         faces=[cyl.face.base, cyl.face.end],
         >>>      )
-        >>>      Surf(
+        >>>      Surface(
         >>>         name='outer',
         >>>         faces=[cyl.face.outer],
         >>>      )
         >>> with model:
         >>>     disc = LPPart(
-        >>>         asm=disc_asm,
-        >>>         matl=solids.steel,
-        >>>         init_temp=20.,
+        >>>         assembly=disc_asm,
+        >>>         material=solids.steel,
+        >>>         initial_temperature=20.,
         >>>         name='disc',
         >>>     )
         >>>     rpm = 2*3.1415/60
         >>>     # Table of time steps and corresponding speeds
-        >>>     rot_freq = Input(
+        >>>     rotation_frequency = Input(
         >>>         [[0, 6000*rpm],
         >>>         [20, 3000*rpm]]
         >>>     )
         >>>     FilmLink(
-        >>>         disc.surf.circ_faces,
+        >>>         disc.surface.circ_faces,
         >>>         environment,
-        >>>         film=forced_conv.rot_disc_in_air(  # Function from included library
-        >>>             rot_freq=rot_freq.value,  # Given as time dependent mutable value
-        >>>             rad=cyl.outer_rad,
+        >>>         film=forced_convection.rotating_disc_in_air(  # Function from included library
+        >>>             rotation_frequency=rotation_frequency.value,  # Given as time dependent mutable value
+        >>>             radius=cyl.outer_radius,
         >>>         )
         >>>     )
 
@@ -101,7 +101,7 @@ class Input(ModelElement):
         >>>          [20, 80]]
         >>>     )
         >>>     HeatSource(
-        >>>         disc.surf.outer,
+        >>>         disc.surface.outer,
         >>>         heat=cutting_heat,
         >>>     )
 

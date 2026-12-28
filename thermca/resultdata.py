@@ -39,11 +39,11 @@ from thermca.links import BaseLink, FlowLink
 if TYPE_CHECKING:
     from thermca.network import Network
 
-from thermca.pointnodes import StatNode, MatlNode, BoundNode, Node
+from thermca.pointnodes import StationaryNode, MaterialNode, BoundaryNode, Node
 from thermca.fem.fe_part import FEPart, FEPartSurf
 from thermca.lpm.lp_part import LPPart, LPPartSurf
 
-PointNode = Node | MatlNode | StatNode | BoundNode
+PointNode = Node | MaterialNode | StationaryNode | BoundaryNode
 PartSurf = FEPartSurf | LPPartSurf
 NetElement = PointNode | PartSurf  # Linkable network nodes
 Part = FEPart | LPPart
@@ -111,23 +111,23 @@ class _CSRHistory:
 
 
 class _TemperaturePlot:
-    def plot_temp(
-        self, time=None, clim=None, time_scale_type=plot.POINT_IN_TIME,
+    def plot_temperature(
+        self, time=None, color_limits=None, time_scale_type=plot.POINT_IN_TIME,
         hide=(plot.AXES, plot.EDGE, plot.LINK), dpi=95, draw_2d=False,
         color_theme=plot.DEFAULT, plotter=None,
     ):
         """Plot temperatures on the model, a part or a coupling surface.
 
-        Use result.plot_temp(), result[part].plot_temp() or
-        result[part.surf.top].plot_temp(). FE triangles interpolate
+        Use result.plot_temperature(), result[part].plot_temperature() or
+        result[part.surface.top].plot_temperature(). FE triangles interpolate
         vertex temperatures. LP faces show adjacent volume temperatures.
 
         Args:
             time: Simulation time in seconds, linearly interpolated
                 between saved states. Defaults to the final state.
-            clim: Fixed (minimum, maximum) temperature limits.
+            color_limits: Fixed (minimum, maximum) temperature limits.
             time_scale_type: Automatic limits from the displayed
-                temperatures at POINT_IN_TIME or across SIM_SPAN.
+                temperatures at POINT_IN_TIME or across SIMULATION_SPAN.
             hide: Items to hide, chosen from AXES, EDGE, LINK,
                 NAME and COLOR_BAR.
             dpi: Screen resolution in dots per inch.
@@ -145,7 +145,7 @@ class _TemperaturePlot:
         else:
             data, elem = self.data, self.elem
         return plot_temperature(
-            data, elem, time, clim, time_scale_type, hide, dpi,
+            data, elem, time, color_limits, time_scale_type, hide, dpi,
             draw_2d, color_theme, plotter,
         )
 
@@ -171,43 +171,43 @@ class Result(_TemperaturePlot):
         >>> import matplotlib.pyplot as plt
         >>> from thermca import *
         >>>
-        >>> steel = Solid(dens=8000., spec_heat=500., condy=50.)
+        >>> steel = Solid(density=8000., specific_heat=500., conductivity=50.)
         >>>
         >>> # Create a sheet geometry with two coupling surfaces
-        >>> with Asm() as cuboid:
-        ...     block = Cube(width=.5, hgt=1., depth=.05, hgt_div=10)
+        >>> with Assembly() as cuboid:
+        ...     block = Cube(width=.5, height=1., depth=.05, height_divisions=10)
         ...     face = block.face
-        ...     Surf(
+        ...     Surface(
         ...         name='upper',
         ...         faces=[face.left, face.right, face.front, face.back, face.top],
         ...     )
-        ...     Surf(name='btm', faces=[face.btm])
+        ...     Surface(name='bottom', faces=[face.bottom])
         ...
         >>> # Create a steel sheet with a link from the upper surface to the
         >>> # environment via a film BC and a forced heat flow into the bottom
         >>> # surface.
         >>> with Model() as model:
-        ...     sheet = LPPart(asm=cuboid, matl=steel, name='sheet')
-        ...     env = BoundNode(temp=20., posn=(-.3, .5, .025), name='env')
-        ...     upper_to_env = FilmLink(sheet.surf.upper, env, film=10.)
-        ...     HeatSource(sheet.surf.btm, heat=1000., name='src')
+        ...     sheet = LPPart(assembly=cuboid, material=steel, name='sheet')
+        ...     env = BoundaryNode(temperature=20., position=(-.3, .5, .025), name='env')
+        ...     upper_to_env = FilmLink(sheet.surface.upper, env, film=10.)
+        ...     HeatSource(sheet.surface.bottom, heat=1000., name='src')
         ...
         >>> # Simulate over 36000 seconds
         >>> sim_time = 36000.
-        >>> result = Network(model).sim((0., sim_time))
-        Simulation run progress, speed as sim. time vs. real time:
+        >>> result = Network(model).simulate((0., sim_time))
+        Simulation run progress, speed as simulate. time vs. real time:
          0% 100% done.
         >>> # Get the temperatures on the bottom and top corner and plot it.
-        >>> temps = result[sheet].temp(lctn=[(0., 0., 0.), (0., 1., 0.)])
-        >>> plt.plot(result.time(), temps)
+        >>> temperatures = result[sheet].temperature(location=[(0., 0., 0.), (0., 1., 0.)])
+        >>> plt.plot(result.time(), temperatures)
         [<matplotlib.lines.Line2D object at 0x1337b6050>, <matplotlib.lines.Line2D object at 0x1337b6ec0>]
         >>> plt.show()
         >>> # Get a data frame of the temperatures at certain points in time.
-        >>> frame = result[sheet].temp_frame(
+        >>> frame = result[sheet].temperature_frame(
         ...     time=geomspace(.1, sim_time, num=5),
-        ...     lctn=[(0., 0., 0.), (0., 1., 0.)])
+        ...     location=[(0., 0., 0.), (0., 1., 0.)])
         >>> print(frame)
-        Temperature   sheet lctn=(0., 0., 0.)  sheet lctn=(0., 1., 0.)
+        Temperature   sheet location=(0., 0., 0.)  sheet location=(0., 1., 0.)
         Time
         0.100000                     0.010217                 0.000268
         2.449490                     0.249103                 0.006545
@@ -223,22 +223,22 @@ class Result(_TemperaturePlot):
     def _resolve(self, element):
         return self._aliases.get(id(element), element)
 
-    def __getitem__(self, elem_or_link):
+    def __getitem__(self, element_or_link):
         """Returns interpolation objects for convenient result access.
 
         Args:
-            elem_or_link:
+            element_or_link:
                 Data is accessed by specifying the associated model
                 elements or links as keys.
         """
 
-        elem_or_link = self._resolve(elem_or_link)
-        if isinstance(elem_or_link, str):
-            elem_or_link = self._data.network.model[elem_or_link]
-        if isinstance(elem_or_link, (NetElement, Part)):
-            return ElementProcessing(self._data, elem_or_link)
-        elif isinstance(elem_or_link, BaseLink):
-            return LinkProcessing(self._data, elem_or_link)
+        element_or_link = self._resolve(element_or_link)
+        if isinstance(element_or_link, str):
+            element_or_link = self._data.network.model[element_or_link]
+        if isinstance(element_or_link, (NetElement, Part)):
+            return ElementProcessing(self._data, element_or_link)
+        elif isinstance(element_or_link, BaseLink):
+            return LinkProcessing(self._data, element_or_link)
         else:
             raise TypeError('Allowed types are elements or links!')
 
@@ -281,10 +281,10 @@ class ElementProcessing(_TemperaturePlot):
         self.elem = elem
         self.elem_name = elem.path
 
-    def temp(
+    def temperature(
         self,
         time: ndarray | list[float] = None,
-        lctn: ndarray | list[tuple[float, float, float]] = None,
+        location: ndarray | list[tuple[float, float, float]] = None,
     ) -> ndarray:
         """Returns the simulation temperatures of the element
 
@@ -294,7 +294,7 @@ class ElementProcessing(_TemperaturePlot):
                 points between simulation time steps, the resulting
                 temperatures are linearly interpolated.
                 If _no_ times are given, the solver times are used.
-            lctn: Locations within geometric defined elements to
+            location: Locations within geometric defined elements to
                 get the temperature for. The temperatures of the
                 nearest nodes to the given locations are used. The
                 locations are locale coordinates. Multiple points may
@@ -310,9 +310,9 @@ class ElementProcessing(_TemperaturePlot):
             represents the given times, the second dimension the
             given body locations (time in row, location in column).
         """
-        if lctn is not None:
-            lctn = asarray(lctn)
-            if lctn.shape[1] != 3:
+        if location is not None:
+            location = asarray(location)
+            if location.shape[1] != 3:
                 raise Exception(
                     "'lctns' argument must be a sequence of vectors of length 3!"
                 )
@@ -323,9 +323,9 @@ class ElementProcessing(_TemperaturePlot):
         net = self.data.network
 
         if isinstance(elem, NetElement):
-            if lctn is not None:
+            if location is not None:
                 warnings.warn(
-                    "'lctn' argument gets ignored because nodes have lumped properties!"
+                    "'location' argument gets ignored because nodes have lumped properties!"
                 )
             lctn_temps = self.data.net_temps[:, net.elem_idx[elem]].ravel()
         elif isinstance(elem, LPPart):
@@ -334,14 +334,14 @@ class ElementProcessing(_TemperaturePlot):
             temps = view[:]['lp'][str(part_idx)]
             lp_sys = net._lp_ios[part_idx].lp_sys
             node_lctns = lp_sys.posns[: lp_sys.dof]
-            if lctn is None:
+            if location is None:
                 lctn_temps = lp_sys.C_body @ temps.T
             else:
-                near_dists, nearest_point_idxs = spatial.KDTree(node_lctns).query(lctn)
+                near_dists, nearest_point_idxs = spatial.KDTree(node_lctns).query(location)
                 lctn_temps = temps[:, nearest_point_idxs]
         elif isinstance(elem, FEPart):
             view = self.data.io_temps.ravel().view(dtype=self.data.io_temp_dt)
-            if elem.mor_dof is None:
+            if elem.reduced_degrees_of_freedom is None:
                 ffe_io = net.fe_part_to_io[elem]
                 fe_sys = ffe_io.fe_sys
                 temps = view['ffe'][str(net._ffe_ios.index(ffe_io))]
@@ -353,13 +353,13 @@ class ElementProcessing(_TemperaturePlot):
                 temps = temps.reshape(s[0], s[1] * s[2])
                 temps = hstack(mor_io.VT1) @ temps.T + mor_io.ref_temp
                 temps = temps.T
-            if lctn is None:
+            if location is None:
                 lctn_temps = fe_sys.C_body @ temps.T
             else:
                 # Search only vertices with a temperature degree of freedom, in solver order
                 near_dists, nearest_point_idxs = spatial.KDTree(
                     elem._body_mesh.points[fe_sys.dof_to_vert_idx]
-                ).query(lctn)
+                ).query(location)
                 lctn_temps = temps[:, nearest_point_idxs]
 
         if time is None:
@@ -368,10 +368,10 @@ class ElementProcessing(_TemperaturePlot):
             result = interp1d_time(self.data.times, time, lctn_temps)
         return result
 
-    def temp_frame(
+    def temperature_frame(
         self,
         time: ndarray | list[float] = None,
-        lctn: ndarray | list[tuple[float, float, float]] = None,
+        location: ndarray | list[tuple[float, float, float]] = None,
     ) -> DataFrame:
         """Returns a data frame of the simulation temperatures of the
         element
@@ -382,7 +382,7 @@ class ElementProcessing(_TemperaturePlot):
                 points between simulation time steps, the resulting
                 temperatures are linearly interpolated.
                 If _no_ times are given, the solver times are used.
-            lctn: Locations within geometric defined elements to
+            location: Locations within geometric defined elements to
                 get the temperature for. The temperatures of the
                 nearest nodes to the given locations are used. The
                 locations are locale coordinates. Multiple points may
@@ -394,7 +394,7 @@ class ElementProcessing(_TemperaturePlot):
             Dataframe with times and temperatures
         """
         return _create_data_frame(
-            self.temp, time, lctn, 'Temperature', self.elem_name, self.data
+            self.temperature, time, location, 'Temperature', self.elem_name, self.data
         )
 
     def stored_energy(self):
@@ -402,7 +402,7 @@ class ElementProcessing(_TemperaturePlot):
         from thermca.energy import stored_energy
         return stored_energy(self.data, self.elem)
 
-    def capy(self, time: ndarray | list[float] = None) -> ndarray:
+    def capacity(self, time: ndarray | list[float] = None) -> ndarray:
         """Returns the simulation capacities of the element
 
         Args:
@@ -434,7 +434,7 @@ class ElementProcessing(_TemperaturePlot):
             result = interp1d_time(self.data.times, time, capy)
         return result
 
-    def capy_frame(self, time: ndarray | list[float] = None) -> DataFrame:
+    def capacity_frame(self, time: ndarray | list[float] = None) -> DataFrame:
         """Returns a data frame of simulation capacities of the element
 
         Args:
@@ -447,10 +447,10 @@ class ElementProcessing(_TemperaturePlot):
             Dataframe with times and capacities
         """
         return _create_data_frame(
-            self.capy, time, None, 'Capacity', self.elem_name, self.data
+            self.capacity, time, None, 'Capacity', self.elem_name, self.data
         )
 
-    def heat_src(self, time: ndarray | list[float] = None) -> ndarray:
+    def heat_source(self, time: ndarray | list[float] = None) -> ndarray:
         """Returns the heat flow from heat sources into the element
 
         Args:
@@ -476,7 +476,7 @@ class ElementProcessing(_TemperaturePlot):
             result = interp1d_time(self.data.times, time, heat_flow)
         return result
 
-    def heat_src_frame(self, time: ndarray | list[float] = None) -> DataFrame:
+    def heat_source_frame(self, time: ndarray | list[float] = None) -> DataFrame:
         """Returns a data frame of heat flow from heat sources into the
         element
 
@@ -490,7 +490,7 @@ class ElementProcessing(_TemperaturePlot):
             Dataframe with times and heat flow from heat sources
         """
         return _create_data_frame(
-            self.heat_src, time, None, 'Heat from source', self.elem_name, self.data
+            self.heat_source, time, None, 'Heat from source', self.elem_name, self.data
         )
 
 
@@ -498,10 +498,10 @@ class LinkProcessing:
     def __init__(self, result_data, link):
         self.data = result_data
         self.link = link
-        self.idxs0, self.idxs1 = self._get_node_link_idxs(link.elem0, link.elem1)
+        self.idxs0, self.idxs1 = self._get_node_link_idxs(link.element0, link.element1)
         self.link_name = link.path
 
-    def cond(self, time: ndarray | list[float] = None) -> ndarray:
+    def conductance(self, time: ndarray | list[float] = None) -> ndarray:
         """Returns the simulation conductance values of the link
 
         Args:
@@ -515,8 +515,8 @@ class LinkProcessing:
             Conductances on given times
         """
 
-        if isinstance(self.link.elem0, LPPartSurf) or isinstance(
-            self.link.elem1, LPPartSurf
+        if isinstance(self.link.element0, LPPartSurf) or isinstance(
+            self.link.element1, LPPartSurf
         ):
             cond = self.data.net_clean_conds.gather(self.idxs1, self.idxs0).sum(axis=1)
         elif isinstance(self.link, FlowLink):
@@ -529,7 +529,7 @@ class LinkProcessing:
             result = interp1d_time(self.data.times, time, cond)
         return result
 
-    def cond_frame(self, time: ndarray | list[float] = None) -> DataFrame:
+    def conductance_frame(self, time: ndarray | list[float] = None) -> DataFrame:
         """Returns a data frame of the conductance values of the links
 
         Args:
@@ -543,7 +543,7 @@ class LinkProcessing:
             Data frame of times and conductances
         """
         return _create_data_frame(
-            self.cond, time, None, 'Conductance', self.link_name, self.data
+            self.conductance, time, None, 'Conductance', self.link_name, self.data
         )
 
     def film(self, time: ndarray | list[float] = None) -> ndarray:
@@ -565,7 +565,7 @@ class LinkProcessing:
             Film coefficients on given times
         """
         area = self.data.network.link_areas(self.link)
-        return self.cond(time) / area
+        return self.conductance(time) / area
 
     def film_frame(self, time: ndarray | list[float] = None) -> DataFrame:
         """Returns a data frame of the film coefficient values of the

@@ -613,7 +613,7 @@ class Mesh:
         bbox[1] = amax(self.points, axis=0)
         return bbox
 
-    def bounding_box_diag_lgth(self):
+    def bounding_box_diagonal_length(self):
         """Length of the bounding box diagonal"""
         bbox = self.bounding_box()
         diag = bbox[1] - bbox[0]
