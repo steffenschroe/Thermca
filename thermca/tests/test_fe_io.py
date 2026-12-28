@@ -5,8 +5,8 @@ import pytest
 from scipy.sparse import diags
 
 from thermca import Mesh, Solid
-from thermca.fem.fe_system import FESystem
-from thermca.fem.ffe_io import FFEIO
+from thermca._fem._fe_system import FESystem
+from thermca._fem._ffe_io import FFEIO
 from thermca.tests.test_mesh import mesh
 
 

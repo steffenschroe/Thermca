@@ -26,7 +26,7 @@ def test_recorded_properties_match_accepted_state(method, skip):
 
 @pytest.mark.parametrize('method', ['RK45', 'RK23', 'LSODA'])
 def test_saving_results_does_not_recalculate_derivatives(method, monkeypatch):
-    from thermca import solver
+    from thermca import _solver as solver
 
     counts = {'properties': 0, 'derivatives': 0}
     original_convert = solver.cond_to_differential_equation_representation

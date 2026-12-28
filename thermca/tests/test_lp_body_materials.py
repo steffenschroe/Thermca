@@ -7,8 +7,8 @@ from numpy import array, exp
 from numpy.testing import assert_allclose, assert_array_equal
 
 from thermca import Assembly, Body, BoundaryNode, Cube, Cylinder, FilmLink, LPPart, Model, Network, Solid, Surface
-from thermca.lpm.lp_system import LPSystem
-from thermca.static_bcs import FilmBC, TempBC
+from thermca._lpm._lp_system import LPSystem
+from thermca._static_bcs import FilmBC, TempBC
 
 
 def test_stationary_heat_through_cube_and_cylinder_groups():

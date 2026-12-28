@@ -4,14 +4,14 @@ from math import tau
 from numpy import sum as asum, allclose, log
 from scipy.sparse import isspmatrix_csr
 
-from thermca.lpm.asm import Assembly
-from thermca.lpm.cube import Cube
-from thermca.lpm.cyl import Cylinder
-from thermca.lpm.asm import Surface, ForcedContacts
-from thermca.lpm.lp_system import LPSystem
+from thermca._lpm._asm import Assembly
+from thermca._lpm._cube import Cube
+from thermca._lpm._cyl import Cylinder
+from thermca._lpm._asm import Surface, ForcedContacts
+from thermca._lpm._lp_system import LPSystem
 from thermca.lib.lp_parts import block
-from thermca.materials import Solid
-from thermca.static_bcs import TempBC, HeatBC, FilmBC, FluxBC
+from thermca._materials import Solid
+from thermca._static_bcs import TempBC, HeatBC, FilmBC, FluxBC
 
 
 def test_lp_body_heat_field_between_two_cells():

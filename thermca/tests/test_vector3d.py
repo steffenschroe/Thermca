@@ -2,7 +2,7 @@ from numpy import array, isclose, allclose, eye, dot as adot, cross as across
 
 from scipy.linalg import expm, norm as lnorm
 
-from thermca.vector3d import add, sub, mul, mul_scal, div, div_scal, copy, cross, dot, norm, normalize, rot_mat
+from thermca._vector3d import add, sub, mul, mul_scal, div, div_scal, copy, cross, dot, norm, normalize, rot_mat
 
 
 def test_vector3d():

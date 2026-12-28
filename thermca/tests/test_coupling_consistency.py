@@ -7,7 +7,7 @@ import pytest
 from thermca import (Assembly, Cube, Surface, Model, Solid, LPPart, FEPart, ConductanceLink,
                      FilmLink, FlowLink, MaterialNode, BoundaryNode, StationaryNode, HeatSource,
                      Network, Node)
-from thermca.lpm.lp_io import film_marg_series
+from thermca._lpm._lp_io import film_marg_series
 from thermca.tests.test_mesh import mesh
 
 
@@ -168,7 +168,7 @@ def test_saved_heat_uses_each_states_material_and_film(reverse):
 
 def test_csr_history_gathers_directed_pairs_and_missing_entries():
     from scipy.sparse import csr_matrix
-    from thermca.resultdata import _CSRHistory, _CSRTopology
+    from thermca._resultdata import _CSRHistory, _CSRTopology
 
     topology = csr_matrix(([0., 3.], ([0, 1], [1, 0])), shape=(3, 3))
     history = _CSRHistory(_CSRTopology(topology), np.array([[0., 3.], [5., 7.]]))
@@ -181,7 +181,7 @@ def test_csr_history_gathers_directed_pairs_and_missing_entries():
 
 def test_effective_history_preserves_directed_flow_and_plot_filter():
     from thermca.lib import fluids
-    from thermca.plot.result import _get_net_para_idxs
+    from thermca._plot._result import _get_net_para_idxs
 
     with Model() as model:
         dest = MaterialNode(volume=1., material=fluids.air, initial_temperature=20.)
@@ -248,7 +248,7 @@ def test_self_links_are_rejected(link_type):
 
 
 def test_lp_joint_plot_powers_match_saved_heat_in_both_directions():
-    from thermca.plot.result import get_lp_part_dat
+    from thermca._plot._result import get_lp_part_dat
 
     with Model() as model:
         hot = LPPart(assembly=assembly(), material=material(), initial_temperature=80., temperature_dependent=True)

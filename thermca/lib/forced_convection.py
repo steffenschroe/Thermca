@@ -2,7 +2,7 @@
 coefficients on surfaces of bodies
 
 - The functions return `FilmFunc` functions, which can be used as
-  arguments in :class:`~thermca.links.FilmLink` elements.
+  arguments in :class:`~thermca.FilmLink` elements.
 - Units after SI standard and temperature in °C if not otherwise stated
 """
 
@@ -11,9 +11,19 @@ from math import tau
 from numpy import where, sin, sqrt
 from numpy import ndarray  # for type hints
 
-from thermca._utils.func_tools import curry
-from thermca.materials import Fluid
+from thermca._utils._func_tools import curry
+from thermca._materials import Fluid
 from thermca.lib.free_convection import _bound_layer_props
+
+__all__ = [
+    'pipe',
+    'rotating_cylinder_in_air',
+    'rotating_disc_in_air',
+    'rotating_cone_in_air',
+    'rotating_cylinder_air_gap',
+    'plate',
+    'cylinder_cross_flow',
+]
 
 
 @curry

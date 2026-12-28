@@ -14,8 +14,50 @@ Example:
     ...     )
 """
 
-from thermca.materials import Solid, function_to_table, plot
+from thermca._materials import Solid, function_to_table, plot
 from numpy import linspace
+
+__all__ = [
+    'steel',
+    'steel_10315',
+    'st37',
+    'bearing_steel',
+    'steel_13505',
+    'spring_steel',
+    'steel_18159',
+    'cast_iron_gjl_300',
+    'cast_iron_06030',
+    'cast_iron_gjs_600',
+    'cast_iron_07060',
+    'carbon_steel',
+    'c45',
+    'carbon_steel_10503',
+    'al_alloy',
+    'aw6061',
+    'al_alloy_33211',
+    'al',
+    'copper',
+    'porcelain',
+    'alumina',
+    'aluminium_oxide',
+    'al2o3',
+    'al_oxide',
+    'glass',
+    'cardboard',
+    'epoxy_resin',
+    'dense_styrofoam',
+    'styrofoam',
+    'soft_styrofoam',
+    'calcium_silicate_insulating',
+    'salted_butter',
+    'thermal_compound',
+    'thermal_grease',
+    'soft_pvc',
+    'pvc_p',
+    'silicone_rubber',
+    'silicone_elastomer',
+    'cotton_laminated_fabric',
+]
 
 #: Steel with number 1.0315, DIN St37
 steel = steel_10315 = st37 = Solid(

@@ -10,10 +10,10 @@ from thermca import (
     Assembly, BoundaryNode, Cube, Cylinder, FilmLink, HeatSource, LPPart, Model, Network,
     Node, Solid, Surface,
 )
-from thermca.lpm.cyl import EQUAL_RAD
-from thermca.lpm.lp_system import LPSystem
-from thermca.plot import primitives as pp, result as plot
-from thermca.static_bcs import FilmBC, HeatBC, TempBC
+from thermca._lpm._cyl import EQUAL_RAD
+from thermca._lpm._lp_system import LPSystem
+from thermca._plot import _primitives as pp, _result as plot
+from thermca._static_bcs import FilmBC, HeatBC, TempBC
 
 
 @pytest.fixture

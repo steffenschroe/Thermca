@@ -2,7 +2,7 @@
 on surfaces of bodies
 
 - The functions return `FilmFunc` functions, which can be used as
-  arguments in :class:`~thermca.links.FilmLink` elements.
+  arguments in :class:`~thermca.FilmLink` elements.
 - Units after SI standard and temperature in °C if not otherwise stated
 """
 
@@ -19,9 +19,21 @@ from numpy import (
     where,
 )
 
-from thermca._utils.func_tools import curry
+from thermca._utils._func_tools import curry
 from thermca.lib.fluids import air
-from thermca.materials import Fluid
+from thermca._materials import Fluid
+
+__all__ = [
+    'vertical_surface',
+    'horizontal_top_surface',
+    'vertical_gap',
+    'horizontal_gap',
+    'horizontal_cylinder_gap',
+    'vertical_cylinder_gap',
+    'horizontal_cylinder_in_air',
+    'vertical_cylinder',
+    'horizontal_cylinder',
+]
 
 
 def _bound_layer_props(

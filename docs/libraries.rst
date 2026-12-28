@@ -2,6 +2,8 @@
 Libraries
 *********
 
+Each library module's ``__all__`` lists its supported names.
+
 Materials
 *********
 
@@ -40,7 +42,7 @@ Thermal radiation
     :members:
     :noindex:
 
-Combinded heat transfer
+Combined heat transfer
 =======================
 .. automodule:: thermca.lib.combined_film
     :members:

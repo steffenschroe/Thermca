@@ -3,8 +3,8 @@ import numpy as np
 import pytest
 
 from thermca import Assembly, Cube, Solid, Surface
-from thermca.lpm.lp_io import LPIO, film_marg_series
-from thermca.lpm.lp_system import LPSystem
+from thermca._lpm._lp_io import LPIO, film_marg_series
+from thermca._lpm._lp_system import LPSystem
 
 
 @pytest.mark.parametrize('variable_material', [False, True])

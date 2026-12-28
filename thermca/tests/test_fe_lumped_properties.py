@@ -15,8 +15,8 @@ from thermca import (
     Network,
     Solid,
 )
-from thermca.fem.fe_system import FESystem
-from thermca.plot import primitives as pp
+from thermca._fem._fe_system import FESystem
+from thermca._plot import _primitives as pp
 
 
 def two_bodies(second_surface=(1, 3, 4)):
@@ -111,7 +111,7 @@ def test_lumped_conductance_rejects_undefined_reductions(
         FilmLink(part.surface.bottom, BoundaryNode(10.), film=1.)
     with pytest.raises(ValueError, match=message):
         part.lumped_conductance()
-    from thermca.plot.result import _get_fe_part_dat
+    from thermca._plot._result import _get_fe_part_dat
 
     system = Network(model).fe_part_to_io[part].fe_sys
     with pytest.warns(UserWarning, match=message):
@@ -188,7 +188,7 @@ def test_static_condensation_plot_draws_body_capacities_and_floating_links(
         expected = pp.tab10_colors[j - 2] if j >= 2 else pp.color_themes[pp.DEFAULT]['cond_cyl']
         assert_allclose(color, expected)
 
-    from thermca.plot.result import POINT_IN_TIME, _part_bounds
+    from thermca._plot._result import POINT_IN_TIME, _part_bounds
 
     assert_allclose(_part_bounds(net), [[2., 3., 3.], [3., 4., 5.]])
     with monkeypatch.context() as context:

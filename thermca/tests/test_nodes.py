@@ -1,11 +1,11 @@
 from numpy import array, zeros, allclose, exp, linspace
 
-from thermca.pointnodes import Node, BoundaryNode
-from thermca.model import Model
-from thermca.network import Network
-from thermca.links import ConductanceLink
-from thermca.source import HeatSource
-from thermca.input import Input
+from thermca._pointnodes import Node, BoundaryNode
+from thermca._model import Model
+from thermca._network import Network
+from thermca._links import ConductanceLink
+from thermca._source import HeatSource
+from thermca._input import Input
 from numpy import set_printoptions
 from numpy.testing import assert_allclose
 

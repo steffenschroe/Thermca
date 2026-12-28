@@ -15,6 +15,8 @@ Example:
     film0=65000.0 film1=435500.0 film2=65000.0
 """
 
+__all__ = ['metals', 'solids']
+
 
 def metals(gap_conductivity, conductivity, roughness, pressure, tensile_strength, conductivity2=None, roughness2=None):
     """Thermal contact of metal surfaces

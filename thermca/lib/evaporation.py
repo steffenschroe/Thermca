@@ -1,15 +1,17 @@
 """Library of functions to calculate evaporation film coefficients
 
     - The functions return `FilmFunc` functions, which can be used as
-      arguments in :class:`~thermca.links.FilmLink` elements.
+      arguments in :class:`~thermca.FilmLink` elements.
     - Units after SI standard and temperature in °C if not otherwise stated
 """
 
 from numpy import exp
 from numpy import ndarray  # for type hints
 
-from thermca._utils.func_tools import curry
-from thermca.materials import Fluid
+from thermca._utils._func_tools import curry
+from thermca._materials import Fluid
+
+__all__ = ['free_forced_water_to_air']
 
 
 @curry

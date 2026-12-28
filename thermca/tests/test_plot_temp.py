@@ -7,7 +7,8 @@ import pyvista as pv
 
 from thermca import (
     Assembly, BoundaryNode, COLOR_BAR, ConductanceLink, Cube, Cylinder, FEPart, FilmLink, LPPart,
-    MaterialNode, Model, Network, Node, SIMULATION_SPAN, Solid, StationaryNode, Surface,
+    FluxSource, HeatSource, MaterialNode, Model, Network, Node, SIMULATION_SPAN, Solid,
+    StationaryNode, Surface,
 )
 from thermca.tests.test_fe_lumped_properties import two_bodies
 
@@ -81,6 +82,28 @@ def test_cylinder_cap_and_wall(plotter, solid, inner):
     assert rings[0].max() < rings[1].min()
     result[part].plot_temperature(plotter=plotter, hide=(COLOR_BAR,))
     assert_allclose(plotter.mesh.bounds, [0., 1., -1., 1., -1., 1.])
+
+
+def test_model_plot_draws_links_and_sources(plotter, solid, monkeypatch):
+    from thermca._plot import _primitives
+
+    with Assembly() as assembly:
+        block = Cube()
+        Surface('right', [block.face.right])
+    with Model() as model:
+        part = LPPart(assembly, material=solid, position=(3., 0., 0.))
+        node = Node(capacity=1., position=(2., 0., 0.))
+        FilmLink(part.surface.right, node, film=1.)
+        HeatSource(node, heat=1.)
+        FluxSource(part.surface.right, flux=1.)
+
+    points = []
+    monkeypatch.setattr(_primitives, 'points', lambda positions, *args, **kwargs: points.append(positions))
+    model.plot(plotter=plotter)
+
+    expected = [[2., 0., 0.], [4., .5, .5]]
+    assert_allclose(points[0], expected[::-1])
+    assert_allclose(points[1], expected)
 
 
 def test_model_temperature_scale_and_links(plotter, solid):

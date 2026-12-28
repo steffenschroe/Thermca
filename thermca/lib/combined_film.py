@@ -2,13 +2,23 @@
 of different heat transfer mechanisms on surfaces of bodies
 
     - The functions return `FilmFunc` functions, which can be used as
-      arguments in :class:`~thermca.links.FilmLink` elements.
+      arguments in :class:`~thermca.FilmLink` elements.
     - Units after SI standard and temperature in °C if not otherwise stated
 """
 
 from numpy import abs, add as aadd, subtract as asub
 
-from thermca._utils.func_tools import curry
+from thermca._utils._func_tools import curry
+
+__all__ = [
+    'ASSISTING',
+    'OPPOSING',
+    'TRANSVERSE',
+    'mix_convection',
+    'convection_radiation_room_at_room_temperatures',
+    'convection_radiation_room',
+    'free_convection_radiation_plate_in_air',
+]
 
 # Flow directions of mixed convection streams
 ASSISTING = 'assisting'

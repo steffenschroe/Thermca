@@ -1,10 +1,12 @@
 """Functions to create basic lumped parameter parts"""
 
-from thermca.lpm.asm import Assembly
-from thermca.lpm.lp_part import LPPart
-from thermca.lpm.cyl import Cylinder, EQUAL_VOL
-from thermca.lpm.cube import Cube
-from thermca.lpm.asm import Surface
+from thermca._lpm._asm import Assembly
+from thermca._lpm._lp_part import LPPart
+from thermca._lpm._cyl import Cylinder, EQUAL_VOL
+from thermca._lpm._cube import Cube
+from thermca._lpm._asm import Surface
+
+__all__ = ['block', 'pipe', 'rod']
 
 
 def block(

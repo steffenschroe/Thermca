@@ -113,6 +113,8 @@ FEM-based parts
 ===============
 .. autoclass:: thermca.FEPart
     :members:
+.. autoclass:: thermca.FEPartBody
+    :members:
 .. autoclass:: thermca.Mesh
     :members:
 
@@ -154,14 +156,66 @@ Network
 
 Result Access
 *************
-.. autoclass:: thermca.Result
+A simulation returns a ``Result`` with methods for accessing saved data.
+
+.. autoclass:: thermca.Result()
     :members:
     :inherited-members:
-.. autoclass:: thermca.resultdata.ElementProcessing
-    :members:
-    :inherited-members:
-.. autoclass:: thermca.resultdata.LinkProcessing
-    :members:
+
+Pass a model element or link to the result as a key. For example,
+``result[node].temperature()`` returns the node's temperature history,
+and ``result[link].heat()`` returns the heat flow history across the link.
+History methods use the saved times by default. Pass ascending times in
+seconds to interpolate between saved samples. Methods ending in
+``_frame`` return a pandas DataFrame.
+
+.. _result-element-methods:
+
+Element result methods
+======================
+
+Use ``result[node]`` for a point node or substitute a part or surface where
+the quantity applies.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Methods on ``result[node]``
+     - Quantity or action
+   * - ``temperature(time=None, location=None)``,
+       ``temperature_frame(time=None, location=None)``
+     - Temperature. For a part, pass points in local coordinates to sample
+       the nearest nodes, or omit ``location`` to get the mean temperature.
+   * - ``capacity(time=None)``, ``capacity_frame(time=None)``
+     - Thermal capacity.
+   * - ``heat_source(time=None)``, ``heat_source_frame(time=None)``
+     - Applied heat flow into a point node or coupling surface.
+   * - ``stored_energy()``
+     - Change in stored energy since integration started, in joules.
+   * - ``plot_temperature(...)``
+     - Plot temperatures for the selected element. See
+       :meth:`thermca.Result.plot_temperature` for plotting options.
+
+.. _result-link-methods:
+
+Link result methods
+===================
+
+.. list-table::
+   :header-rows: 1
+
+   * - Methods on ``result[link]``
+     - Quantity
+   * - ``conductance(time=None)``, ``conductance_frame(time=None)``
+     - Thermal conductance.
+   * - ``film(time=None)``, ``film_frame(time=None)``
+     - Film coefficient for a link with a defined surface area.
+   * - ``heat(time=None)``, ``heat_frame(time=None)``
+     - Signed heat flow across the link.
+   * - ``flux(time=None)``, ``flux_frame(time=None)``
+     - Heat flow per unit area. For two unequal surfaces, use their mean area.
+   * - ``energy()``
+     - Cumulative signed heat transfer in joules at the saved times.
 
 Collecting histories
 ====================

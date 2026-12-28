@@ -12,6 +12,8 @@ from scipy import interpolate
 
 from thermca.lib.fluids import oil_vg68
 
+__all__ = ['cont_heat_loss', 'cont_cond']
+
 
 def cont_heat_loss(
     rlr_type='ball',

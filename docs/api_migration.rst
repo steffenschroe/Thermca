@@ -30,9 +30,13 @@ Validation checks model references and builds a network without integrating.
 Module imports
 --------------
 
-Import ``Assembly``, ``Cylinder``, ``free_convection``,
-``forced_convection`` and ``combined_film`` from ``thermca``. For a
-horizontal cylinder, choose ``free_convection.horizontal_cylinder_in_air``
+Import public names directly from ``thermca``. Implementation modules
+now have leading underscores. For example, replace imports from
+``thermca.model`` or ``thermca.lpm.asm`` with
+``from thermca import Model, Assembly``. Documented submodule paths,
+such as ``thermca.lib.free_convection``, also work.
+
+For a horizontal cylinder, choose ``free_convection.horizontal_cylinder_in_air``
 for the air-only correlation or ``free_convection.horizontal_cylinder``
 with an explicit fluid and ``surface_radius``.
 

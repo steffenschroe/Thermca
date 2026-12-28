@@ -5,16 +5,16 @@ import math
 import pytest
 from numpy import allclose, genfromtxt
 
-from thermca.lpm.asm import Assembly
-from thermca.lpm.cube import Cube
-from thermca.lpm.asm import Surface
-from thermca.materials import Solid, Fluid
-from thermca.model import Model
-from thermca.network import Network
-from thermca.source import HeatSource
-from thermca.lpm.lp_part import LPPart
-from thermca.pointnodes import BoundaryNode
-from thermca.links import FilmLink, ConductanceLink
+from thermca._lpm._asm import Assembly
+from thermca._lpm._cube import Cube
+from thermca._lpm._asm import Surface
+from thermca._materials import Solid, Fluid
+from thermca._model import Model
+from thermca._network import Network
+from thermca._source import HeatSource
+from thermca._lpm._lp_part import LPPart
+from thermca._pointnodes import BoundaryNode
+from thermca._links import FilmLink, ConductanceLink
 
 
 def test_film_two_identcal_funcs():

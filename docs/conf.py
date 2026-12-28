@@ -59,6 +59,29 @@ autoclass_content = 'both'  # class and __init__ docstrings are concatenated
 autodoc_default_flags = ['members']
 autodoc_member_order = 'bysource'  # default is alphabetical
 autodoc_typehints = 'description'  # 'signature'
+autodoc_typehints_description_target = 'documented_params'
+autodoc_type_aliases = {'FEPartBody': 'thermca.FEPartBody'}
+
+# These annotation names are rendered as text. Thermca does not provide
+# reference pages for dependency types or implementation types.
+nitpick_ignore = [
+    ('py:class', name)
+    for name in (
+        'numpy.ndarray',
+        'pandas.DataFrame',
+        'pv.Plotter',
+        'FEPartSurf',
+        'LPPartSurf',
+        'FluxFunc',
+        'HeatFunc',
+        'Material',
+        'NetElement',
+        'thermca._fem._fe_part.FEPartSurf',
+        'thermca._lpm._asm.BodyFace',
+        'thermca._lpm._lp_part.LPPartSurf',
+        'thermca.lib.radiation._ScalarOrArray',
+    )
+]
 
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ['_templates']

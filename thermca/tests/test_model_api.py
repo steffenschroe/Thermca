@@ -75,13 +75,13 @@ def test_failed_constructors_leave_model_usable():
 
 def test_failed_part_does_not_leave_surfaces(monkeypatch):
     from thermca import LPPart, solids
-    from thermca.lpm.lp_part import LPPartSurf
+    from thermca._lpm._lp_part import LPPartSurf
     from thermca.tests.test_coupling_consistency import assembly
 
     def fail(*args, **kwargs):
         raise ValueError('invalid geometry')
 
-    monkeypatch.setattr('thermca.lpm.lp_part.spatial.KDTree', fail)
+    monkeypatch.setattr('thermca._lpm._lp_part.spatial.KDTree', fail)
     with Model() as model:
         with pytest.raises(ValueError, match='invalid geometry'):
             LPPart(assembly=assembly(), material=solids.steel)

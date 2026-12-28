@@ -1,10 +1,10 @@
 from itertools import product
 
-from thermca.lpm.asm import Assembly
-from thermca.lpm.cube import Cube
-from thermca.lpm.cyl import Cylinder
-from thermca.lpm.asm import Surface, ForcedContacts
-from thermca.lpm.lp_construction import (
+from thermca._lpm._asm import Assembly
+from thermca._lpm._cube import Cube
+from thermca._lpm._cyl import Cylinder
+from thermca._lpm._asm import Surface, ForcedContacts
+from thermca._lpm._lp_construction import (
     create_lp_elems, find_body_contacts, add_force_cont_pairs_to_grouped_conts
 )
 
@@ -98,7 +98,7 @@ def test_find_body_contacts():
     assert contact_names == expected_contacts
     # for cont in contacts:
     #     print(f"('{cont[0].body.name}.{cont[0].name}', '{cont[1].body.name}.{cont[1].name}'),")
-    # from thermca.plot.asm import assembly as plot_asm
+    # from thermca._plot._asm import assembly as plot_asm
     # plot_asm(assembly, contacts, dpi=200).show()
 
     # # Test cylinder to cylinder contacts
@@ -200,6 +200,6 @@ def test_find_body_contacts():
     # print(block_cyl_names)
     assert block_cyl_names, [('block_right.right', 'cyl_left.base'), ('block_right.top', 'cyl_left.outer')]
 
-    # from thermca.plot.asm import assembly as plot_asm
+    # from thermca._plot._asm import assembly as plot_asm
     # plot_asm(assembly, block_block_conts + cyl_cyl_conts + block_cyl_conts, dpi=200).show()
 

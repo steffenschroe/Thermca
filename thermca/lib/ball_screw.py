@@ -9,8 +9,10 @@ from math import tau, pi
 from numpy import hstack, cos, exp, arctan, geomspace, log, sin, abs as aabs
 from scipy import interpolate
 
-from thermca.materials import Fluid
+from thermca._materials import Fluid
 from thermca.lib.fluids import oil_vg68
+
+__all__ = ['SINGLE_NUT', 'DOUBLE_NUT', 'contact_loss', 'contact_conductance']
 
 SINGLE_NUT = 'single nut'
 DOUBLE_NUT = 'double nut'

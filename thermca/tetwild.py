@@ -37,7 +37,7 @@ import meshio
 from numpy import int64, full, hstack, vstack, unique
 from trimesh import Trimesh, proximity
 
-from thermca.mesh import Mesh
+from thermca._mesh import Mesh
 
 
 def _map_face_groups(body_mesh, hull_mesh_groups):
@@ -133,13 +133,13 @@ if args.l is not None and args.l_abs is not None:
 if args.l is not None:
     tetwild_args += " -l " + args.l
 if args.l_abs is not None:
-    tetwild_args += " -l " + str(float(args.l_abs)/hull_mesh.bounding_box_diag_lgth())
+    tetwild_args += " -l " + str(float(args.l_abs)/hull_mesh.bounding_box_diagonal_length())
 if args.e is not None and args.e_abs is not None:
     raise Exception("Surface deviation tolerance (envelope) must be given as relative or as absolute value but not both!")
 if args.e is not None:
     tetwild_args += " -e " + args.e
 if args.e_abs is not None:
-    tetwild_args += " -e " + str(float(args.e_abs)/hull_mesh.bounding_box_diag_lgth())
+    tetwild_args += " -e " + str(float(args.e_abs)/hull_mesh.bounding_box_diagonal_length())
 if args.stop_energy is not None:
     tetwild_args += " --stop-energy " + args.stop_energy
 

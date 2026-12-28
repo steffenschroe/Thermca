@@ -3,8 +3,8 @@
 from dataclasses import dataclass
 from numpy import allclose
 from thermca import *
-from thermca.fem.fe_system import FESystem
-from thermca.static_bcs import HeatBC, FilmBC, TempBC
+from thermca._fem._fe_system import FESystem
+from thermca._static_bcs import HeatBC, FilmBC, TempBC
 
 steel = Solid(
     density=8000.0,

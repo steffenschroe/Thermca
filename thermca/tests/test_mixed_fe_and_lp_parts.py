@@ -4,20 +4,20 @@ import math
 
 from numpy import allclose, genfromtxt
 
-from thermca.lpm.asm import Assembly
-from thermca.lpm.cube import Cube
-from thermca.lpm.cyl import Cylinder, EQUAL_RAD
-from thermca.lpm.asm import Surface, ForcedContacts
-from thermca.lpm.lp_system import LPSystem
-from thermca.materials import Solid
-from thermca.model import Model
-from thermca.network import Network
-from thermca.source import HeatSource, FluxSource
-from thermca.lpm.lp_part import LPPart
-from thermca.pointnodes import BoundaryNode
-from thermca.links import FilmLink
-from thermca.mesh import Mesh
-from thermca.fem.fe_part import FEPart
+from thermca._lpm._asm import Assembly
+from thermca._lpm._cube import Cube
+from thermca._lpm._cyl import Cylinder, EQUAL_RAD
+from thermca._lpm._asm import Surface, ForcedContacts
+from thermca._lpm._lp_system import LPSystem
+from thermca._materials import Solid
+from thermca._model import Model
+from thermca._network import Network
+from thermca._source import HeatSource, FluxSource
+from thermca._lpm._lp_part import LPPart
+from thermca._pointnodes import BoundaryNode
+from thermca._links import FilmLink
+from thermca._mesh import Mesh
+from thermca._fem._fe_part import FEPart
 
 
 def test_linked_lp_and_fe_part():

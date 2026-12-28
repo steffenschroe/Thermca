@@ -1,7 +1,7 @@
 """Functions to calculate radiation film coefficients on surfaces
 
 - The functions return `FilmFunc` functions, which can be used as
-  arguments in :class:`~thermca.links.FilmLink` elements.
+  arguments in :class:`~thermca.FilmLink` elements.
 - Units after SI standard and temperature in °C if not otherwise stated
 """
 from __future__ import annotations
@@ -9,18 +9,20 @@ from typing import TypeVar
 
 from numpy import ndarray  # for type hints
 
-from thermca._utils.func_tools import curry
-from thermca.materials import Fluid
+from thermca._utils._func_tools import curry
+from thermca._materials import Fluid
 
-ScalarOrArray = TypeVar('ScalarOrArray', float, ndarray)
+__all__ = ['resulting_emissivity', 'thermal_radiation', 'thermal_radiation_room']
+
+_ScalarOrArray = TypeVar('_ScalarOrArray', float, ndarray)
 
 
 def resulting_emissivity(
-    emissivity0: ScalarOrArray,
-    emissivity1: ScalarOrArray,
-    view0: ScalarOrArray,
-    view1: ScalarOrArray,
-) -> ScalarOrArray:
+    emissivity0: _ScalarOrArray,
+    emissivity1: _ScalarOrArray,
+    view0: _ScalarOrArray,
+    view1: _ScalarOrArray,
+) -> _ScalarOrArray:
 
     """Resulting emissivity of two surfaces in thermal radiation
     exchange

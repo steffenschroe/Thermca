@@ -12,18 +12,18 @@ from numpy import (
 )
 # fmt: on
 from thermca.lib import lp_parts
-from thermca.lpm.asm import Assembly
-from thermca.lpm.cube import Cube
-from thermca.lpm.cyl import Cylinder, EQUAL_RAD, EQUAL_VOL
-from thermca.lpm.lp_cyl import LPCyl
-from thermca.lpm.asm import Surface
-from thermca.materials import Solid
-from thermca.model import Model
-from thermca.network import Network
-from thermca.source import HeatSource
-from thermca.lpm.lp_part import LPPart
-from thermca.pointnodes import BoundaryNode, StationaryNode
-from thermca.links import FilmLink
+from thermca._lpm._asm import Assembly
+from thermca._lpm._cube import Cube
+from thermca._lpm._cyl import Cylinder, EQUAL_RAD, EQUAL_VOL
+from thermca._lpm._lp_cyl import LPCyl
+from thermca._lpm._asm import Surface
+from thermca._materials import Solid
+from thermca._model import Model
+from thermca._network import Network
+from thermca._source import HeatSource
+from thermca._lpm._lp_part import LPPart
+from thermca._pointnodes import BoundaryNode, StationaryNode
+from thermca._links import FilmLink
 import thermca.lib.lp_parts
 
 

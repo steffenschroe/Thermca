@@ -11,6 +11,17 @@ from scipy import interpolate
 
 from thermca.lib.fluids import oil_vg68
 
+__all__ = [
+    'heat_loss',
+    'contact_heat_loss',
+    'inner_race_heat_loss_share',
+    'seal_heat_loss',
+    'conductance',
+    'roller_count',
+    'roller_radius',
+    'contact_conductance',
+]
+
 
 def heat_loss(
         bearing_type='grooved ball',

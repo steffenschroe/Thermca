@@ -3,8 +3,25 @@
 The library contend is located in the `fluids` module.
 """
 
-from thermca.materials import Fluid, plot
+from thermca._materials import Fluid, plot
 from numpy import linspace, exp
+
+__all__ = [
+    'air',
+    'water',
+    'oil_vg10',
+    'oil_vg15',
+    'oil_vg22',
+    'oil_vg32',
+    'oil_vg46',
+    'oil_vg68',
+    'oil_vg100',
+    'oil_vg150',
+    'oil_vg220',
+    'oil_vg320',
+    'oil_vg460',
+    'ethylene_glycol',
+]
 
 
 #: Dry air fluid at 1 bar pressure [VDI13]_
