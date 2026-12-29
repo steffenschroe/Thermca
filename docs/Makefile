@@ -3,7 +3,7 @@
 
 # You can set these variables from the command line.
 SPHINXOPTS    =
-SPHINXBUILD   = sphinx-build
+SPHINXBUILD   ?= $(or $(wildcard ../.venv/bin/sphinx-build),sphinx-build)
 PAPER         =
 BUILDDIR      = _build
 

@@ -42,7 +42,7 @@ test = [
 ]
 docs = [
     "sphinx",
-    "sphinx_rtd_theme",
+    "furo",
     "nbsphinx",
     "ipykernel",
     "tomli>=2; python_version < '3.11'",
