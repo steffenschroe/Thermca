@@ -28,7 +28,6 @@ Free convection
 ===============
 .. automodule:: thermca.lib.free_convection
     :members:
-    :noindex:
 
 Horizontal cylindrical gaps
 ---------------------------
@@ -158,6 +157,10 @@ Thermal radiation
 
 Combined heat transfer
 =======================
+Use ``ASSISTING``, ``OPPOSING`` or ``TRANSVERSE`` from ``thermca`` as the
+``flow`` argument to ``combined_film.mix_convection()`` to describe the
+relative directions of the combined flows.
+
 .. automodule:: thermca.lib.combined_film
     :members:
     :noindex:
@@ -183,6 +186,10 @@ Bearings
 
 Ball screws
 ***********
+
+Use ``SINGLE_NUT`` or ``DOUBLE_NUT`` from ``thermca`` as the
+``ball_screw_type`` argument to ``ball_screw.contact_loss()`` or
+``ball_screw.contact_conductance()``.
 
 .. automodule:: thermca.lib.ball_screw
     :members:

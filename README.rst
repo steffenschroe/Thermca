@@ -1,173 +1,130 @@
 Thermca
 *******
 
-A Python framework to analyse the thermal behaviour of a wide range of
-applications, including technical devices, buildings and nature.
+Thermca is a Python framework for simulating how heat moves and temperatures
+change over time. You can use it to estimate how long a cup of coffee takes
+to cool, see where hot spots develop on a circuit board, or predict how
+quickly a room warms up after the heating comes on.
+
+**Documentation**
+
+- `Quickstart <https://steffenschroe.github.io/Thermca/quickstart.html>`_ — install Thermca and run your first simulation.
+- `API Reference <https://steffenschroe.github.io/Thermca/thermca_api.html>`_ — look up model elements, simulation options, and result methods.
 
 What can it do?
 ===============
 
-It supports analyses of transient thermal behaviour.
-Here are some examples:
-
-- `How long does it take to get spreadable butter after taking it from refrigerator? <docs/examples/basic_butter.ipynb>`_
-- `How long will it take for freshly brewed coffee to cool to drinking temperature? <docs/examples/coffeecup.ipynb>`_
-- `How is a circuit board warming up? <docs/examples/thermal_network_of_circuit_board.ipynb>`_
-
-You can build models as a network of the following model elements:
-
-- Solid state bodies with geometries of rectangular cuboids and
-  cylinders as lumped parameter models with temperature dependent
-  material properties;
-- Solid state bodies based on the finite element method (FEM); The
-  models can be reduced in their degree of freedom using Model Order
-  Reduction methods (MOR) for small models and therefore fast
-  simulations.
-- Simple lumped parameter nodes
-
-Elements can be linked by constant as well as time-varying conductances
-and film coefficients. Therefore a comprehensive library of empirical
-models for convection, radiation and heat transfer by mass transport
-is available. Additional model elements are provided to incorporate
-heat loss processes.
-
-The analysis is supported by:
-
-- A domain specific script language for intuitive model definitions and
-  result access,
-- Automated building of runnable models,
-- Simulation with adaptive step size control,
-- Domain specific spatial visualisation of model and result data,
-- Ability to import FE-meshes.
+- **Build a model.** Use point nodes for parts with a single temperature,
+  assemble blocks and cylinders to track temperature differences within
+  a solid, or import a finite-element mesh for complex shapes.
+  Material properties can vary with temperature, and model reduction can
+  speed up finite-element simulations.
+- **Set up heat transfer.** Connect parts through conduction, convection,
+  radiation, or fluid flow. Conductances and film coefficients can change
+  during the simulation. Add heat sources or fix temperatures at boundaries.
+- **Explore the results.** Run the simulation, plot temperatures on the
+  geometry, export temperature and heat-flow histories, or compare them
+  with measurements.
 
 Installation
 ============
 
-Thermca is a Python-based application and requires Python 3.10 or newer.
-Install the latest release from PyPI with::
+Thermca requires Python 3.10 or newer. To install the latest release
+from PyPI, run the following command.
 
-    $ python -m pip install thermca
+.. code-block:: console
 
-Package information
--------------------
+    python -m pip install thermca
 
-The following python packages are required:
+Optional tools
+--------------
 
-* numpy: Array calculations
-* scipy: Sparse matrix, interpolation and equation solver
-* scikit-fem: Finite element routines
-* pyvista: 3D-plotting
-* numba: Speed up algorithms written in python
-* pandas: Plotting and analysing result data
-* meshio: Convert mesh files
-* joblib: Cache costly computed numerical objects
-* matplotlib: Plotting result data
+For interactive plots in notebooks, install the ``notebook`` extra. It adds
+JupyterLab, ipywidgets, and PyVista's Jupyter backend for Trame plots.
 
-Optional JupyterLab notebook support is provided by the ``notebook``
-extra. Install Thermca with this extra using::
+.. code-block:: console
 
-    $ python -m pip install "thermca[notebook]"
+    python -m pip install "thermca[notebook]"
 
-The extra installs JupyterLab, ipywidgets, and PyVista's Jupyter backend
-for interactive Trame plots.
+The ``sparse_dot_mkl`` package provides access to Intel MKL sparse routines.
 
-To get access to the MKL sparse routines on Intel processors the
-following package has to be installed:
-
-* sparse_dot_mkl
-
-Meshing real world geometries with small features using the common free
-mesh tools Gmsh, Netgen, Cgal and Tetgen oftentimes get stuck or
-produce a unnecessary high number of cells. Here the robust fTetWild
-mesher is recommended. fTetWild is programmed in C++ and has to be
-build manually. Supported targets are Linux x86, MacOS x86 and Windows
-x86. Meshes for Thermca can be generated using the tetwild.py script
-included in the "thermca" source directory. It needs the following
-additional Python packages to map the connection surfaces:
-
-* trimesh
-* rtree
-
-To build the documentation the following packages have to be installed:
-
-* sphinx
-* sphinx_rtd_theme
-* nbsphinx
-* ipython
+If small geometric features make a part difficult to mesh, you can try
+fTetWild. Build fTetWild from source for your platform, then use
+``thermca/tetwild.py`` to generate the mesh. The script uses ``trimesh``
+and ``rtree`` to map the connection surfaces. See the
+`mesh creation guide <https://steffenschroe.github.io/Thermca/create_part_meshes.html>`_.
 
 Author
 ======
 
-My name is Steffen Schroeder and I've created this software as a tool
-to help you explore and understand the complex thermal processes that
-occur around us. Further, I hope this software will also provide
-building blocks other projects can build on.
+I'm Steffen Schroeder. I created Thermca to help people understand how
+heat moves through everyday objects and engineering systems, and to give
+other projects building blocks they can reuse.
 
-I wrote this software partly during my work at the Chair of Machine
-Tools Development and Adaptive Controls at the TU Dresden and in my
-spare time. I built as much as possible on existing Open Source
-Software and prior knowledge in the thermal domain. In my opinion,
-scientific results should be reproducible, not only for other
-researchers, but also for those who later try to apply this knowledge.
-In today's world of software-driven science, Open Source is an essential
-component for achieving this goal.
+I wrote Thermca partly during my work at the Chair of Machine Tools
+Development and Adaptive Controls at TU Dresden and partly in my spare
+time. I drew on existing open-source software and research in heat
+transfer. Sharing the code helps researchers and practitioners reproduce
+the results and apply the methods in their own work.
 
 Contributors
 ============
-Alexander Galant developed the method to generate thermal FE-systems of
-reduced degree of freedom with time varying parameters.
 
-Michael Bauer translated Alexander Galants Matlab-code it into efficient
-Python code. He investigated the robustness of the Tetwild mesher and
-and developed a method to integrate it into the FEM workflow. Further,
-he contributed the initial routines for mesh import and export as well
-as functionality to create FE-system matrices with Fenics.
+Alexander Galant developed the method for reducing thermal
+finite-element systems with time-varying parameters.
 
-Günter Jungnickel inspired me to write a tool based on thermal lumped
-parameter models. The included libraries providing heat transfer and
-heat loss models are heavily based on his foundational work.
+Michael Bauer translated Alexander Galant's MATLAB code into Python.
+He evaluated the robustness of fTetWild and developed a way to integrate
+it into the finite-element workflow. He also wrote the initial routines
+for importing and exporting meshes.
+
+Günter Jungnickel inspired me to build a tool around thermal
+lumped-parameter models. Thermca's libraries for heat transfer and heat
+loss draw heavily on his work.
 
 Maintenance
-============
-I consider this software to be in feature-complete alpha state. It has
-been tested for its main features, but may contain bugs, performance
-and stability issues.
-Feel free to submit bug reports. I may continue to work on it if I can
-find the time to do so. But this project is no longer on the top of my
-personal priority list. It would be nice if someone would maintain and
-further develop this project.
+===========
+
+I consider Thermca a feature-complete beta. Its main features have
+been tested, and bugs or performance and stability issues may still
+come up. Bug reports are welcome. I work on the project as time allows.
 
 Acknowledgements
 ================
-I would like to thank professor Steffen Ihlenfeldt and my
-colleagues at the Chair of Machine Tools Development and Adaptive
-Controls for supporting this work.
-The German Science Foundation (DFG) partly funded this software within
-the CRC 96 “Thermo-energetic design of machine tools” project T05.
 
-Developer Information
+Thank you to Professor Steffen Ihlenfeldt and my colleagues at the
+Chair of Machine Tools Development and Adaptive Controls for supporting
+this work. The German Research Foundation (DFG) partly funded the software
+through project T05 of CRC 96, “Thermo-energetic design of machine tools.”
+
+Developer information
 =====================
 
-To install Thermca in development mode, specify the path to the local
-source directory::
+Install Thermca in editable mode from the repository root so changes to
+the source are available without reinstalling. Keep the source directory
+in place while using that installation.
 
-    $ pip install -e <path/url to Thermca> --no-dependencies
+.. code-block:: console
 
-This just links to the given directory. If the sources are moved or 
-deleted, importing the package will fail.
+    python -m pip install -e .
 
+To build the documentation locally, install Pandoc and use the
+``docs`` dependency group.
 
-Recommended style guidelines:
------------------------------
+.. code-block:: console
 
-- Google style docstrings
-- PEP8 compliance, exception: line length up to 88, doc strings up to
-  72
-- Double quoted strings if meant to be read by humans, single quoted
-  otherwise
-- Black code formatter is recommended
-- Prefer readability over speed: use temporary names and well named
-  functions to document functionality
-- Use tau not pi
-- Use radius not diameter
-- Prefer fully written and meaningful words: "readability counts".
+    python -m pip install -e . --group docs
+    sphinx-build -W -b html docs docs/_build/html
+
+Recommended style
+-----------------
+
+- Use Google-style docstrings.
+- Follow PEP 8 with a limit of 88 characters per line and 72 characters
+  per line in docstrings.
+- Use double quotes for strings people will read and single quotes for
+  other strings. Black is the recommended formatter.
+- Favor readable code. Use meaningful names, and introduce intermediate
+  variables or functions where they clarify the calculation.
+- Use tau in angular calculations and specify circular dimensions by
+  radius.

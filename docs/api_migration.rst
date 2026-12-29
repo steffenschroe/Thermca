@@ -1,7 +1,7 @@
 Migrating to descriptive names
 ==============================
 
-Thermca now uses more descriptive names in its public API. For example,
+Since version 0.14 Thermca uses more descriptive names in its public API. For example,
 ``CondLink`` is now ``ConductanceLink``. Use the table below to update
 your scripts and imports.
 

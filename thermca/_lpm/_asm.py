@@ -147,10 +147,10 @@ class Assembly:
         ...         height=.06,
         ...         depth=.025,
         ...     )
-        ...     Body('handle', [handle])
-        ...     Body('head', [head])
-        ...     Surface('handle', [handle.face.base, handle.face.outer])
-        ...     Surface('head', head.face)  # All cube faces
+        ...     handle_body = Body('handle', [handle])
+        ...     head_body = Body('head', [head])
+        ...     handle_surface = Surface('handle', [handle.face.base, handle.face.outer])
+        ...     head_surface = Surface('head', head.face)  # All cube faces
     """
 
     reference_stack = deque()  # Body assemblies instances during model creation

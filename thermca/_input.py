@@ -38,72 +38,73 @@ class Input(ModelElement):
 
         Input for boundary temperatures:
 
+        >>> from math import tau
         >>> from thermca import *
         >>> with Model() as model:
-        >>>     # Table of time steps and corresponding temperatures
-        >>>     # First column time, second colum temperatures
-        >>>     env_temp = Input(
-        >>>         [[0, 19],
-        >>>          [20, 23],
-        >>>          [40, 27]],
-        >>>         name='environment temperatures'
-        >>>     )
-        >>>     environment = BoundaryNode(
-        >>>         temperature=env_temp,
-        >>>         name='environment',
-        >>>     )
+        ...     # Table of time steps and corresponding temperatures
+        ...     # First column time, second column temperatures
+        ...     env_temp = Input(
+        ...         [[0, 19],
+        ...          [20, 23],
+        ...          [40, 27]],
+        ...         name='environment temperatures'
+        ...     )
+        ...     environment = BoundaryNode(
+        ...         temperature=env_temp,
+        ...         name='environment',
+        ...     )
 
         Input for convection film coefficient on a rotating disc:
 
         >>> with Assembly() as disc_asm:
-        >>>     cyl = Cylinder(
-        >>>         inner_radius=.011,
-        >>>         outer_radius=.075,
-        >>>         length=.0015,
-        >>>         radial_divisions=16,
-        >>>      )
-        >>>      Surface(
-        >>>         name='circ_faces',
-        >>>         faces=[cyl.face.base, cyl.face.end],
-        >>>      )
-        >>>      Surface(
-        >>>         name='outer',
-        >>>         faces=[cyl.face.outer],
-        >>>      )
+        ...     cyl = Cylinder(
+        ...         inner_radius=.011,
+        ...         outer_radius=.075,
+        ...         length=.0015,
+        ...         radial_divisions=16,
+        ...     )
+        ...     _ = Surface(
+        ...         name='circ_faces',
+        ...         faces=[cyl.face.base, cyl.face.end],
+        ...     )
+        ...     _ = Surface(
+        ...         name='outer',
+        ...         faces=[cyl.face.outer],
+        ...     )
         >>> with model:
-        >>>     disc = LPPart(
-        >>>         assembly=disc_asm,
-        >>>         material=solids.steel,
-        >>>         initial_temperature=20.,
-        >>>         name='disc',
-        >>>     )
-        >>>     rpm = 2*3.1415/60
-        >>>     # Table of time steps and corresponding speeds
-        >>>     rotation_frequency = Input(
-        >>>         [[0, 6000*rpm],
-        >>>         [20, 3000*rpm]]
-        >>>     )
-        >>>     FilmLink(
-        >>>         disc.surface.circ_faces,
-        >>>         environment,
-        >>>         film=forced_convection.rotating_disc_in_air(  # Function from included library
-        >>>             rotation_frequency=rotation_frequency.value,  # Given as time dependent mutable value
-        >>>             radius=cyl.outer_radius,
-        >>>         )
-        >>>     )
+        ...     disc = LPPart(
+        ...         assembly=disc_asm,
+        ...         material=solids.steel,
+        ...         initial_temperature=20.,
+        ...         name='disc',
+        ...     )
+        ...     radians_per_second_per_rpm = tau / 60
+        ...     # Table of time steps and corresponding speeds
+        ...     rotation_frequency = Input(
+        ...         [[0, 6000 * radians_per_second_per_rpm],
+        ...          [20, 3000 * radians_per_second_per_rpm]]
+        ...     )
+        ...     _ = FilmLink(
+        ...         disc.surface.circ_faces,
+        ...         environment,
+        ...         film=forced_convection.rotating_disc_in_air(  # Function from included library
+        ...             rotation_frequency=rotation_frequency.value,  # Given as time dependent mutable value
+        ...             radius=cyl.outer_radius,
+        ...         )
+        ...     )
 
         Input for heat source:
 
         >>> with model:
-        >>>     # Table of time steps and corresponding heat
-        >>>     cutting_heat = Input(
-        >>>         [[0, 40],
-        >>>          [20, 80]]
-        >>>     )
-        >>>     HeatSource(
-        >>>         disc.surface.outer,
-        >>>         heat=cutting_heat,
-        >>>     )
+        ...     # Table of time steps and corresponding heat
+        ...     cutting_heat = Input(
+        ...         [[0, 40],
+        ...          [20, 80]]
+        ...     )
+        ...     _ = HeatSource(
+        ...         disc.surface.outer,
+        ...         heat=cutting_heat,
+        ...     )
 
         Further information in the cutting_disc example
     """

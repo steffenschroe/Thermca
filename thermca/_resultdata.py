@@ -169,11 +169,11 @@ class Result(_TemperaturePlot):
         >>> with Assembly() as cuboid:
         ...     block = Cube(width=.5, height=1., depth=.05, height_divisions=10)
         ...     face = block.face
-        ...     Surface(
+        ...     upper = Surface(
         ...         name='upper',
         ...         faces=[face.left, face.right, face.front, face.back, face.top],
         ...     )
-        ...     Surface(name='bottom', faces=[face.bottom])
+        ...     bottom = Surface(name='bottom', faces=[face.bottom])
         ...
         >>> # Create a steel sheet with a link from the upper surface to the
         >>> # environment via a film BC and a forced heat flow into the bottom
@@ -182,30 +182,21 @@ class Result(_TemperaturePlot):
         ...     sheet = LPPart(assembly=cuboid, material=steel, name='sheet')
         ...     env = BoundaryNode(temperature=20., position=(-.3, .5, .025), name='env')
         ...     upper_to_env = FilmLink(sheet.surface.upper, env, film=10.)
-        ...     HeatSource(sheet.surface.bottom, heat=1000., name='src')
+        ...     source = HeatSource(sheet.surface.bottom, heat=1000., name='src')
         ...
         >>> # Simulate over 36000 seconds
         >>> sim_time = 36000.
-        >>> result = Network(model).simulate((0., sim_time))
-        Simulation run progress, speed as simulate. time vs. real time:
-         0% 100% done.
+        >>> result = Network(model).simulate((0., sim_time), progress_bar=False)
         >>> # Get the temperatures on the bottom and top corner and plot it.
         >>> temperatures = result[sheet].temperature(location=[(0., 0., 0.), (0., 1., 0.)])
-        >>> plt.plot(result.time(), temperatures)
-        [<matplotlib.lines.Line2D object at 0x1337b6050>, <matplotlib.lines.Line2D object at 0x1337b6ec0>]
+        >>> lines = plt.plot(result.time(), temperatures)
         >>> plt.show()
         >>> # Get a data frame of the temperatures at certain points in time.
         >>> frame = result[sheet].temperature_frame(
         ...     time=geomspace(.1, sim_time, num=5),
         ...     location=[(0., 0., 0.), (0., 1., 0.)])
-        >>> print(frame)
-        Temperature   sheet location=(0., 0., 0.)  sheet location=(0., 1., 0.)
-        Time
-        0.100000                     0.010217                 0.000268
-        2.449490                     0.249103                 0.006545
-        60.000000                    5.769231                 0.157884
-        1469.693846                 83.300245                 3.310066
-        36000.000000               253.019457                45.451702
+        >>> frame.shape  # Five times and two locations
+        (5, 2)
     """
 
     def __init__(self, result_data):

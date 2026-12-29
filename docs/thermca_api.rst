@@ -40,12 +40,15 @@ to retrieve results.
     result = model.validate().simulate((0., 10.))
     temperatures = result[pair.left.mount].temperature()
 
+.. _energy-balance:
+
 Energy balance
 ==============
 
 Use the model above to compare the energy stored in one heater with its
-net input. All energy arrays start at zero and give cumulative joules at
-each saved time in seconds.
+net input. Each energy array gives cumulative joules at the saved times.
+The first value can be nonzero if energy tracking is enabled and the first
+saved time is after the simulation start.
 
 .. code-block:: python
 
@@ -154,6 +157,46 @@ Network
 .. autoclass:: thermca.Network
     :members:
 
+Import ``RK45``, ``RK23`` or ``LSODA`` from ``thermca`` to pass a solver
+constant as ``method``. The corresponding strings are also accepted.
+
+.. _result-sampling:
+
+Sampling and saved times
+========================
+
+Pass the start and end times in seconds to :meth:`thermca.Network.simulate`.
+With default sampling, Thermca saves the initial state and every accepted
+solver step, including both sides of input jumps. Choose one of these
+options to control what gets saved.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Option
+     - Saved samples
+   * - ``output_times=[0.0, 0.5, 2.0]``
+     - Exactly the requested times. Supply a strictly increasing sequence
+       within the simulation span and include either endpoint if you need it.
+   * - ``output_interval=0.5``
+     - Samples every 0.5 s from the start. The final time is included,
+       even if it leaves a shorter last interval.
+   * - ``result_stride=5``
+     - Every fifth accepted step, plus the initial state, input events
+       and the final state.
+
+Leave ``result_stride`` at 1 when using ``output_times`` or
+``output_interval``. The solver chooses adaptive integration steps and
+uses its interpolant for requested output times between steps. Use
+``result.time()`` to get the times that were actually saved.
+
+Querying a result with ``time=[...]`` is a separate operation. It linearly
+interpolates between saved samples and uses the saved times by default.
+Include times around rapid changes or input jumps when choosing what to
+save. Direct history methods such as ``result[node].temperature(time=...)``
+can extrapolate outside the saved interval and issue a warning.
+``result.to_frame(time=...)`` requires times within the saved interval.
+
 Result Access
 *************
 A simulation returns a ``Result`` with methods for accessing saved data.
@@ -165,9 +208,10 @@ A simulation returns a ``Result`` with methods for accessing saved data.
 Pass a model element or link to the result as a key. For example,
 ``result[node].temperature()`` returns the node's temperature history,
 and ``result[link].heat()`` returns the heat flow history across the link.
-History methods use the saved times by default. Pass ascending times in
-seconds to interpolate between saved samples. Methods ending in
-``_frame`` return a pandas DataFrame.
+Scalar histories return a one-dimensional NumPy array with one value
+per saved or requested time. Methods ending in ``_frame`` return a pandas
+DataFrame indexed by time in seconds. See :ref:`result-sampling` for
+how to choose and query saved times.
 
 .. _result-element-methods:
 
@@ -184,14 +228,18 @@ the quantity applies.
      - Quantity or action
    * - ``temperature(time=None, location=None)``,
        ``temperature_frame(time=None, location=None)``
-     - Temperature. For a part, pass points in local coordinates to sample
-       the nearest nodes, or omit ``location`` to get the mean temperature.
+     - Temperature (°C). For a part, omit ``location`` for the mean
+       temperature, or pass a list of local ``(x, y, z)`` points in meters to
+       sample the nearest nodes. The array then has one row per time and
+       one column per location.
    * - ``capacity(time=None)``, ``capacity_frame(time=None)``
-     - Thermal capacity.
+     - Thermal capacity (J/K) of a point node or part.
    * - ``heat_source(time=None)``, ``heat_source_frame(time=None)``
-     - Applied heat flow into a point node or coupling surface.
+     - Applied heat flow (W) at a point node or coupling surface.
+       Positive values add heat to the element.
    * - ``stored_energy()``
-     - Change in stored energy since integration started, in joules.
+     - Change in stored energy (J) at saved times. See :ref:`energy-balance`
+       for the reference time.
    * - ``plot_temperature(...)``
      - Plot temperatures for the selected element. See
        :meth:`thermca.Result.plot_temperature` for plotting options.
@@ -201,19 +249,32 @@ the quantity applies.
 Link result methods
 ===================
 
+For a ``ConductanceLink(element0, element1, ...)``, positive power means
+heat flows from ``element0`` to ``element1``. For a
+``FilmLink(surface, elem, ...)``, positive power means heat flows from the
+surface to the other element. Negative power means heat flows in the
+opposite direction in either case.
+
+A ``FlowLink(destination_node, source_node, ...)`` uses the same
+endpoint-order convention for its reported power. The value is
+conductance × (destination temperature − source temperature). A warmer
+source therefore gives negative ``heat()`` while warming the destination.
+The fluid travels from source to destination for either sign.
+
 .. list-table::
    :header-rows: 1
 
    * - Methods on ``result[link]``
      - Quantity
    * - ``conductance(time=None)``, ``conductance_frame(time=None)``
-     - Thermal conductance.
+     - Thermal conductance (W/K).
    * - ``film(time=None)``, ``film_frame(time=None)``
-     - Film coefficient for a link with a defined surface area.
+     - Film coefficient (W/(m² K)) for a link with a defined surface area.
    * - ``heat(time=None)``, ``heat_frame(time=None)``
-     - Signed heat flow across the link.
+     - Signed heat flow (W), using the endpoint order above.
    * - ``flux(time=None)``, ``flux_frame(time=None)``
-     - Heat flow per unit area. For two unequal surfaces, use their mean area.
+     - Signed heat flow per unit area (W/m²). For two unequal surfaces,
+       Thermca uses their mean area.
    * - ``energy()``
      - Cumulative signed heat transfer in joules at the saved times.
 
@@ -222,9 +283,45 @@ Collecting histories
 
 Use ``result.to_frame(temperature=[a, b], heat_flow=link)`` for a pandas
 table indexed by seconds. Select ``temperature="all"`` or restrict the table
-with ``component=part``. Other selectors are ``heat_source``, ``capacity``,
+to a model component with ``component=heater``. Other selectors are
+``heat_source``, ``capacity``,
 ``conductance``, ``film_coefficient`` and ``heat_flux``. Column units are in
 ``frame.attrs["units"]``. Pass ``time=[0, 1, 2]`` to interpolate saved data.
+
+Plotting options
+================
+
+Pass a tuple of constants to ``hide`` to choose which items to omit.
+For example, :meth:`thermca.Model.plot` can hide the axes and labels.
+
+.. code-block:: python
+
+    from thermca import AXES, BRIGHT, NAME
+
+    model.plot(hide=(AXES, NAME), color_theme=BRIGHT).show()
+
+.. list-table::
+   :header-rows: 1
+
+   * - Method
+     - Constants for ``hide``
+   * - :meth:`thermca.Model.plot`
+     - ``AXES``, ``NAME``, ``LINK``, ``HEAT_SOURCE_ELEMENT``
+   * - :meth:`thermca.Mesh.plot`
+     - ``AXES``, ``NAME``, ``POINT_INDEX``, ``BODY_POINT_INDEX``
+   * - :meth:`thermca.Result.plot_temperature`
+     - ``AXES``, ``NAME``, ``LINK``, ``EDGE``, ``COLOR_BAR``
+   * - :meth:`thermca.Network.plot` and :meth:`thermca.Result.plot`
+     - ``AXES``, ``NAME``, ``LINK``, ``HEAT_SOURCE_ELEMENT``, ``EDGE``,
+       ``CAPACITY``, ``HEAT``, ``CONDUCTANCE``, ``CONNECTION``,
+       ``LUMPED_NODE_INDEX``, ``COLOR_BAR``, ``HEAT_SOURCE``, ``TEMPERATURE``
+
+Use ``DEFAULT`` for a gray background or ``BRIGHT`` for a white background.
+On result plots, set ``time_scale_type=POINT_IN_TIME`` to scale the plot
+using a single time, or ``SIMULATION_SPAN`` to scale it using the saved
+history. On ``Network.plot()`` and ``Result.plot()``, ``geometry_scale_type``
+sets whether the properties represented by the symbols are proportional to
+their ``VOLUME`` or cross-sectional ``AREA``.
 
 Hierarchical names
 ==================

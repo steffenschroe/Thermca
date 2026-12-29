@@ -217,6 +217,7 @@ class Solid:
             # Create aluminium foam material with lower relative density as
             # aluminium alloy with a 'void' volume fraction:
 
+            >>> from thermca import Solid, fluids, solids
             >>> al_foam = Solid.mix(
             ...     materials=(solids.al_alloy, fluids.air),
             ...     shares=(.8, .2),

@@ -25,31 +25,31 @@ def curry(function: Callable) -> Callable:
 
     Example:
         >>> from thermca import *
-        ...
-        ... # a function for convection film coefficients including free and forced convection
+        >>> # A film coefficient combining free and forced convection
         >>> @curry
-        >>> def conv_film(surface_temperature, air_temperature, fluid=None, air_vel=1.):
-        >>>     return 2.2*abs(surface_temperature - air_temperature)**.33 + 10.45 - air_vel + 10*air_vel**.5
+        ... def conv_film(surface_temperature, air_temperature, fluid=None, air_vel=1.):
+        ...     free = 2.2 * abs(surface_temperature - air_temperature)**.33
+        ...     return free + 10.45 - air_vel + 10 * air_vel**.5
         ...
         >>> with Model() as model:
         ...     butter = lp_parts.block(
         ...         material=solids.salted_butter,
-        ...         wid=.1, height=.035, dep=.075,
+        ...         width=.1, height=.035, depth=.075,
         ...         initial_temperature=10.)
         ...     air = BoundaryNode(temperature=20.)
         ...     # Generate the convection film function for air velocities of 5 m/s
         ...     # and 'overwrite' the default value for the argument air_vel.
         ...     # The generated function supports the calling convention
         ...     # of FilmLink model elements.
-        ...     FilmLink.multiple(
+        ...     links = FilmLink.multiple(
         ...         butter.surface,
         ...         air,
         ...         films=conv_film(air_vel=5)
         ...     )
         ...
-        ... # The function can also be configured and called directly with the
-        ... # positional arguments like this:
-        ... conv_film(air_vel=5)(surface_temperature=40., air_temperature=20.)
+        >>> # Evaluate the configured film coefficient in W/(m² K)
+        >>> round(conv_film(air_vel=5)(40., 20.), 1)
+        33.7
     """
     @wraps(function)  # transfers the docstring and signature from original function
     def curried(**kwargs0):
