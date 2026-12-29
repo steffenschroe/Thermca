@@ -54,6 +54,11 @@ extensions = [
     #    'sphinx_autodoc_typehints',
 ]
 
+# Regenerate outputs even when only some cells have saved results.
+nbsphinx_execute = 'always'
+nbsphinx_kernel_name = 'python3'
+nbsphinx_timeout = 900  # Seconds per cell, including the circuit-board parameter fit
+
 # Autodoc settings
 autoclass_content = 'both'  # class and __init__ docstrings are concatenated
 autodoc_default_flags = ['members']

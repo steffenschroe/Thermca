@@ -26,10 +26,10 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Install Pandoc
+      - name: Install Pandoc and headless rendering dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends pandoc
+          sudo apt-get install --yes --no-install-recommends pandoc xvfb xauth libegl1 libgl1 libgl1-mesa-dri
 
       - name: Install Thermca and documentation dependencies
         run: |
@@ -37,7 +37,10 @@ jobs:
           python -m pip install -e . --group docs
 
       - name: Build HTML documentation
-        run: sphinx-build -W -b html docs docs/_build/html
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          PYVISTA_OFF_SCREEN: "true"
+        run: xvfb-run -a sphinx-build -W -b html docs docs/_build/html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

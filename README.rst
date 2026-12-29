@@ -109,7 +109,9 @@ in place while using that installation.
     python -m pip install -e .
 
 To build the documentation locally, install Pandoc and use the
-``docs`` dependency group.
+``docs`` dependency group. The build runs every example notebook.
+PyVista needs a display to render the 3D plots. On headless Linux,
+run the build under ``xvfb-run -a`` as the publishing workflow does.
 
 .. code-block:: console
 
