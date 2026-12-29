@@ -11,7 +11,7 @@ General Workflow
 * Create geometry with your favourite CAD-tool because typically
   FE-tools like ANSYS are not as convenient to create geometry
 * Use STEP file format to transfer the geometry to the FE- or mesh-tool
-* Create mesh with coupling surfaces for heat exchange
+* Create mesh with named coupling surfaces for heat exchange and named volumes for different materials
 * Export mesh
 * Import mesh in Thermca and use it to create parts
 
