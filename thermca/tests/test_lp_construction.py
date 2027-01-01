@@ -1,5 +1,8 @@
 from itertools import product
 
+import numpy as np
+import pytest
+
 from thermca._lpm._asm import Assembly
 from thermca._lpm._cube import Cube
 from thermca._lpm._cyl import Cylinder
@@ -203,3 +206,36 @@ def test_find_body_contacts():
     # from thermca._plot._asm import assembly as plot_asm
     # plot_asm(assembly, block_block_conts + cyl_cyl_conts + block_cyl_conts, dpi=200).show()
 
+
+
+@pytest.mark.parametrize('axis, high, low', [
+    ('x', 'right', 'left'), ('y', 'top', 'btm'), ('z', 'front', 'back'),
+])
+def test_cylinder_axis(axis, high, low):
+    i = 'xyz'.index(axis)
+    direction = np.eye(3)[i]
+    with Assembly() as asm:
+        Cube(name='before', position=tuple(-direction))
+        Cylinder(name='rod', axis=axis, length=2, length_divisions=2)
+        Cylinder(name='tip', axis=axis, position=tuple(2 * direction))
+        Cube(name='after', position=tuple(3 * direction))
+
+    blocks, cylinders, _, _ = create_lp_elems(asm)
+    rod, tip = cylinders
+    _, caps, contacts = find_body_contacts(blocks, cylinders)
+    assert sorted_contact_names(caps) == [('rod.end', 'tip.base')]
+    assert sorted_contact_names(contacts) == [
+        (f'after.{low}', 'tip.end'), (f'before.{high}', 'rod.base')
+    ]
+    np.testing.assert_allclose(rod.face.end.center(), tip.posn)
+    np.testing.assert_allclose(rod.node_lctns()[:, i], [0.5, 1.5])
+    np.testing.assert_allclose(rod.bounding_box(), [direction - 1, direction + 1])
+    assert rod.node_geras()[i].nnz == 2
+    assert rod.face.base.node_geras()[i] is not None
+
+
+def test_cylinder_axis_validation():
+    with Assembly():
+        assert Cylinder().axis == 'x'
+        with pytest.raises(ValueError, match='axis'):
+            Cylinder(axis='xy')

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Optional, NamedTuple
 from math import tau
 
-from numpy import array, linspace, zeros, ndarray, arange, int64, log
+from numpy import array, linspace, zeros, ndarray, arange, int64, log, eye, roll
 from scipy.sparse import coo_matrix, csr_matrix
 
 from thermca._lpm._cyl import Cylinder, EQUAL_RAD, EQUAL_VOL
@@ -14,10 +14,10 @@ from thermca._lpm._lp_link_surf import LPFace
 
 class LPBase(LPFace):
     def center(self):
-        return array([0.0, 0.0, 0.0])
+        return self.body.orient([0.0, 0.0, 0.0])
 
     def dock_lctn(self):
-        return array(
+        return self.body.orient(
             [
                 0.0,
                 self.body.inner_rad + (self.body.outer_rad - self.body.inner_rad) / 2.0,
@@ -26,7 +26,7 @@ class LPBase(LPFace):
         )
 
     def dock_dirn(self):
-        return array([-1.0, 0.0, 0.0])
+        return self.body.orient([-1.0, 0.0, 0.0])
 
     def body_marg_node_idxs(self):
         return self.body.node_idxs_2d()[:, 0]
@@ -37,7 +37,7 @@ class LPBase(LPFace):
         # node_lctns[:, 0] = 0.
         lctns[:, 1] = body.rad_node_lctns()
         # node_lctns[:, 2] = 0.
-        return lctns
+        return body.orient(lctns)
 
     def node_areas(self):
         body = self.body
@@ -45,7 +45,7 @@ class LPBase(LPFace):
 
     def node_geras(self):
         body = self.body
-        return (
+        return body.orient_geras(
             self.node_areas() / (body.axial_node_lctns()[0] - body.axial_borders()[0]),
             None,
             None,
@@ -54,10 +54,10 @@ class LPBase(LPFace):
 
 class LPEnd(LPFace):
     def center(self):
-        return array([self.body.lgth, 0.0, 0.0])
+        return self.body.orient([self.body.lgth, 0.0, 0.0])
 
     def dock_lctn(self):
-        return array(
+        return self.body.orient(
             [
                 self.body.lgth,
                 self.body.inner_rad + (self.body.outer_rad - self.body.inner_rad) / 2.0,
@@ -66,7 +66,7 @@ class LPEnd(LPFace):
         )
 
     def dock_dirn(self):
-        return array([1.0, 0.0, 0.0])
+        return self.body.orient([1.0, 0.0, 0.0])
 
     def body_marg_node_idxs(self):
         return self.body.node_idxs_2d()[:, -1]
@@ -76,7 +76,7 @@ class LPEnd(LPFace):
         lctns = zeros((body.rad_div, 3))
         lctns[:, 0] = body.axial_borders()[-1]
         lctns[:, 1] = body.rad_node_lctns()
-        return lctns
+        return body.orient(lctns)
 
     def node_areas(self):
         return self.body.face.base.node_areas()
@@ -90,10 +90,10 @@ class LPInner(LPFace):
         return self.body.inner_rad
 
     def dock_lctn(self):
-        return array([self.body.lgth / 2, self.body.inner_rad, 0.0])
+        return self.body.orient([self.body.lgth / 2, self.body.inner_rad, 0.0])
 
     def dock_dirn(self):
-        return array([0.0, -1.0, 0.0])
+        return self.body.orient([0.0, -1.0, 0.0])
 
     def body_marg_node_idxs(self):
         return self.body.node_idxs_2d()[0, :]
@@ -103,7 +103,7 @@ class LPInner(LPFace):
         lctns = zeros((body.lgth_div, 3))
         lctns[:, 0] = body.axial_node_lctns()
         lctns[:, 1] = body.rad_borders()[0]
-        return lctns
+        return body.orient(lctns)
 
     def node_areas(self):
         body = self.body
@@ -115,7 +115,7 @@ class LPInner(LPFace):
 
     def node_geras(self):
         body = self.body
-        return (
+        return body.orient_geras(
             None,
             (
                 tau
@@ -131,10 +131,10 @@ class LPOuter(LPFace):
         return self.body.outer_rad
 
     def dock_lctn(self):
-        return array([self.body.lgth / 2.0, self.body.outer_rad, 0.0])
+        return self.body.orient([self.body.lgth / 2.0, self.body.outer_rad, 0.0])
 
     def dock_dirn(self):
-        return array([0.0, 1.0, 0.0])
+        return self.body.orient([0.0, 1.0, 0.0])
 
     def body_marg_node_idxs(self):
         return self.body.node_idxs_2d()[-1, :]
@@ -144,7 +144,7 @@ class LPOuter(LPFace):
         lctns = zeros((body.lgth_div, 3))
         lctns[:, 0] = body.axial_node_lctns()
         lctns[:, 1] = body.rad_borders()[-1]
-        return lctns
+        return body.orient(lctns)
 
     def node_areas(self):
         body = self.body
@@ -156,7 +156,7 @@ class LPOuter(LPFace):
 
     def node_geras(self):
         body = self.body
-        return (
+        return body.orient_geras(
             None,
             (
                 tau
@@ -197,7 +197,7 @@ class LPCyl:
             lgth_div=cyl.length_divisions,
             rad_div=cyl.radial_divisions,
             posn=array(cyl.position),
-            dirn=array((1.0, 0.0, 0.0)),
+            dirn=eye(3)['xyz'.index(cyl.axis)],
             rad_div_mode=cyl.radial_division_mode,
         )
         lp_cyl.face = CylFaces(
@@ -207,6 +207,21 @@ class LPCyl:
             end=LPEnd('end', lp_cyl),
         )
         return lp_cyl
+
+    @property
+    def axis_idx(self):
+        return int(self.dirn.argmax())
+
+    def orient(self, coordinates):
+        # Cyclic permutations preserve handedness. The representative radial
+        # direction is Y for X cylinders, Z for Y cylinders and X for Z cylinders.
+        return roll(coordinates, self.axis_idx, axis=-1)
+
+    def orient_geras(self, axial, radial, unused):
+        # Match the solver's global X, Y, Z conductivity slots to the mesh.
+        local = (axial, radial, unused)
+        i = self.axis_idx
+        return local[-i:] + local[:-i]
 
     def axial_borders(self):
         """Local x-coordinates of axial sub-cylinder borders"""
@@ -225,7 +240,7 @@ class LPCyl:
             raise ValueError("'rad_div_mode' must be 'EQUAL_RAD' or 'EQUAL_VOL'.")
 
     def center(self):
-        return array(
+        return self.orient(
             [self.lgth / 2, self.inner_rad + (self.outer_rad - self.inner_rad) / 2, 0.0]
         )
 
@@ -261,7 +276,7 @@ class LPCyl:
             lctns_2d[rad_idx, :, 0] = self.axial_node_lctns()[:]
             lctns_2d[rad_idx, :, 1] = self.rad_node_lctns()[rad_idx]
             # lctns_2d[di, :, 2] = 0.
-        return lctns
+        return self.orient(lctns)
 
     def axial_node_lctns(self):
         return get_equal_lgth_node_lctns(0.0, self.lgth, self.lgth_div)
@@ -284,7 +299,7 @@ class LPCyl:
         def node_index(y, x):
             return y * xdivs + x
 
-        # Geometric ratios for conductances in x-direction
+        # Local x is axial for every orientation. Keep axial indices contiguous.
         for yi in range(ydivs):
             for xi in range(xdivs - 1):
                 entries_x[(node_index(yi, xi), node_index(yi, xi + 1))] = (
@@ -293,7 +308,7 @@ class LPCyl:
                     * (y_border[yi + 1] ** 2 - y_border[yi] ** 2)
                     / (x_node[xi + 1] - x_node[xi])
                 )
-        # Geometric ratios for conductances in y-direction
+        # Local y represents radial conduction through concentric shells.
         for yi in range(ydivs - 1):
             for xi in range(xdivs):
                 entries_y[(node_index(yi, xi), node_index(yi + 1, xi))] = (
@@ -314,7 +329,7 @@ class LPCyl:
                     (values, (rows, cols)), shape=(node_count, node_count)
                 ).tocsr()
             )
-        return (*matrices, csr_matrix((node_count, node_count)))
+        return self.orient_geras(*matrices, csr_matrix((node_count, node_count)))
 
     def bounding_box(self):
         """The bounding box of the points of the mesh.
@@ -323,8 +338,8 @@ class LPCyl:
         values in each dimension and the second row contains the maximum
         values.
         """
-        p, l, o = self.posn, self.lgth, self.outer_rad
-        return array([[p[0], p[1] - o, p[2] - o], [p[0] + l, p[1] + o, p[2] + o]])
+        radius = self.outer_rad * (1 - self.dirn)
+        return array([self.posn - radius, self.posn + self.lgth * self.dirn + radius])
 
     def __hash__(self):
         return id(self)

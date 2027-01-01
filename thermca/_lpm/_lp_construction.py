@@ -224,99 +224,55 @@ def find_body_contacts(blocks, cyls):
     # # Cylinder-cylinder contacts
     cyl_cyl_conts = []
     for cyl0, cyl1 in combinations(cyls, 2):
-        xmin0 = cyl0.posn[0]
-        xmin1 = cyl1.posn[0]
-        xmax0 = cyl0.posn[0] + cyl0.lgth
-        xmax1 = cyl1.posn[0] + cyl1.lgth
-        ymin0 = cyl0.posn[1] + cyl0.inner_rad
-        ymin1 = cyl1.posn[1] + cyl1.inner_rad
-        ymax0 = cyl0.posn[1] + cyl0.outer_rad
-        ymax1 = cyl1.posn[1] + cyl1.outer_rad
-        zmin0 = cyl0.posn[2]
-        zmin1 = cyl1.posn[2]
-        # Same axis
-        if is_close(cyl0.posn[1], cyl1.posn[1]) and is_close(zmin1, zmin0):
-            # Radial stacked with axial overlap
-            if greater_than(xmax1, xmin0) and greater_than(xmax0, xmin1):
-                if is_close(ymax1, ymin0):
+        # Perpendicular cylinders cannot share a finite face area.
+        axis = cyl0.axis_idx
+        if axis != cyl1.axis_idx:
+            continue
+        u, v = (axis + 1) % 3, (axis + 2) % 3
+        start0, start1 = cyl0.posn[axis], cyl1.posn[axis]
+        end0, end1 = start0 + cyl0.lgth, start1 + cyl1.lgth
+
+        # Radially stacked cylinders must be coaxial and overlap axially.
+        if is_close(cyl0.posn[u], cyl1.posn[u]) and is_close(cyl0.posn[v], cyl1.posn[v]):
+            if greater_than(end1, start0) and greater_than(end0, start1):
+                if is_close(cyl1.outer_rad, cyl0.inner_rad):
                     cyl_cyl_conts.append((cyl1.face.outer, cyl0.face.inner))
-                elif is_close(ymax0, ymin1):
+                elif is_close(cyl0.outer_rad, cyl1.inner_rad):
                     cyl_cyl_conts.append((cyl0.face.outer, cyl1.face.inner))
-        # Annuli overlap
-        if is_close(xmin0, xmax1):
-            if annuli_overlaps(
-                cyl0.posn[1],
-                cyl0.posn[2],
-                cyl0.inner_rad,
-                cyl0.outer_rad,
-                cyl1.posn[1],
-                cyl1.posn[2],
-                cyl1.inner_rad,
-                cyl1.outer_rad,
-            ):
+
+        if not (is_close(start0, end1) or is_close(start1, end0)):
+            continue
+        if annuli_overlaps(
+            cyl0.posn[u], cyl0.posn[v], cyl0.inner_rad, cyl0.outer_rad,
+            cyl1.posn[u], cyl1.posn[v], cyl1.inner_rad, cyl1.outer_rad,
+        ):
+            if is_close(start0, end1):
                 cyl_cyl_conts.append((cyl0.face.base, cyl1.face.end))
-        if is_close(xmin1, xmax0):
-            if annuli_overlaps(
-                cyl0.posn[1],
-                cyl0.posn[2],
-                cyl0.inner_rad,
-                cyl0.outer_rad,
-                cyl1.posn[1],
-                cyl1.posn[2],
-                cyl1.inner_rad,
-                cyl1.outer_rad,
-            ):
+            else:
                 cyl_cyl_conts.append((cyl1.face.base, cyl0.face.end))
 
-    # # Block-cylinder contacts
+    # Block-cylinder contacts
     block_cyl_conts = []
     for block, cyl in product(blocks, cyls):
-        block_xmin = block.posn[0]
-        block_xmax = block.posn[0] + block.width
-        cyl_xmin = cyl.posn[0]
-        cyl_xmax = cyl.posn[0] + cyl.lgth
+        axis = cyl.axis_idx
+        sizes = (block.width, block.hgt, block.depth)
+        low = (block.face.left, block.face.btm, block.face.back)[axis]
+        high = (block.face.right, block.face.top, block.face.front)[axis]
+        if is_close(block.posn[axis] + sizes[axis], cyl.posn[axis]):
+            contact = high, cyl.face.base
+        elif is_close(block.posn[axis], cyl.posn[axis] + cyl.lgth):
+            contact = low, cyl.face.end
+        else:
+            continue
 
-        if is_close(block_xmax, cyl_xmin):
-            if circ_rect_overlaps(
-                cyl.posn[1],
-                cyl.posn[2],
-                cyl.outer_rad,
-                block.posn[1],
-                block.posn[2],
-                block.hgt,
-                block.depth,
-            ):
-                if not circ_contain_rect(
-                    cyl.posn[1],
-                    cyl.posn[2],
-                    cyl.inner_rad,
-                    block.posn[1],
-                    block.posn[2],
-                    block.hgt,
-                    block.depth,
-                ):
-                    block_cyl_conts.append((block.face.right, cyl.face.base))
-
-        if is_close(block_xmin, cyl_xmax):
-            if circ_rect_overlaps(
-                cyl.posn[1],
-                cyl.posn[2],
-                cyl.outer_rad,
-                block.posn[1],
-                block.posn[2],
-                block.hgt,
-                block.depth,
-            ):
-                if not circ_contain_rect(
-                    cyl.posn[1],
-                    cyl.posn[2],
-                    cyl.inner_rad,
-                    block.posn[1],
-                    block.posn[2],
-                    block.hgt,
-                    block.depth,
-                ):
-                    block_cyl_conts.append((block.face.left, cyl.face.end))
+        # Project onto the cap plane and exclude rectangles inside the bore.
+        u, v = (axis + 1) % 3, (axis + 2) % 3
+        center = cyl.posn[u], cyl.posn[v]
+        rect = block.posn[u], block.posn[v], sizes[u], sizes[v]
+        if circ_rect_overlaps(*center, cyl.outer_rad, *rect) and not circ_contain_rect(
+            *center, cyl.inner_rad, *rect
+        ):
+            block_cyl_conts.append(contact)
 
     return block_block_conts, cyl_cyl_conts, block_cyl_conts
 

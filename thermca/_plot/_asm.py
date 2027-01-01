@@ -222,12 +222,11 @@ def bodies_and_surfs(
         angle = tau / resolution
         circ_idxs = arange(resolution)
         # normalized vectors in radial and length direction
-        rad_norm = array([
+        local_rad_norm = array([
             full(resolution, 0),
             cos(angle * circ_idxs),
             - sin(angle * circ_idxs),
         ]).T
-        lgth_norm = array([1, 0, 0])
 
         # connection arrays for cylinder surface
         from_idx = arange(0, resolution - 1)  # first circle
@@ -248,6 +247,8 @@ def bodies_and_surfs(
         cyl_sub_div_points = []
 
         for i, cyl in enumerate(lp_cyls):
+            rad_norm = cyl.orient(local_rad_norm)
+            lgth_norm = cyl.dirn
             # cylinder edges
             left_outer_circ = cyl.posn + rad_norm * cyl.outer_rad
             cyl_points[i, 0] = left_outer_circ

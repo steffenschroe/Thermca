@@ -1,7 +1,7 @@
-"""Cylinder geometry element with axis in x-direction"""
+"""Cylinder geometry element with a coordinate-aligned axis"""
 
 from __future__ import annotations
-from typing import NamedTuple, Optional
+from typing import Literal, NamedTuple, Optional
 from dataclasses import dataclass, field
 from math import tau, isfinite
 
@@ -44,20 +44,19 @@ class Cylinder(AssemblyElement):
     """Open or closed cylinder
 
     The cylinder represents axis-symmetric cylindrical temperature fields.
-    Its axis runs along the horizontal x-axis.
-    The body can be horizontally and vertically divided in sub-cylinders.
+    The body can be divided axially and radially into sub-cylinders.
 
     Args:
-        length: Length in axial direction; runs along the
-            horizontal x-axis
+        length: Length along the cylinder axis
         inner_radius: Inner radius
         outer_radius: Outer radius
         length_divisions: Number of segments in length direction
         radial_divisions: Number of segments in radial direction
-        position: Origin position with the x, y and z coordinate; The
+        position: Base center with the x, y and z coordinate; The
             x-axis points to the right, the y-axis points up, and the
             z-axis points toward the viewer.
-        face: Faces 'inner', 'outer', 'start' and 'end' of the cylinder.
+        axis: Positive coordinate direction from base to end
+        face: Faces 'inner', 'outer', 'base' and 'end' of the cylinder.
         name: Name of the cylinder.
         radial_division_mode: It sets the mode to divide the cylinder in
             radial direction. 'EQUAL_VOL' gives equal volumes.
@@ -73,8 +72,11 @@ class Cylinder(AssemblyElement):
     position: tuple[float, float, float] = (0.0, 0.0, 0.0)
     face: CylFaces = field(init=False)
     radial_division_mode: str = EQUAL_VOL
+    axis: Literal['x', 'y', 'z'] = field(default='x', kw_only=True)
 
     def __post_init__(self):
+        if self.axis not in ('x', 'y', 'z'):
+            raise ValueError("Argument 'axis' must be 'x', 'y' or 'z'.")
         AssemblyElement.__init__(self)
         if self.length_divisions < 1 or self.radial_divisions < 1:
             raise ValueError("Argument 'inner_radius', 'length_divisions' should be >= 1!")
